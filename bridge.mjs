@@ -2,10 +2,10 @@
 // Bridge Claude Code <-> Discord <-> extension "Claude" (claude-ai-sidebar).
 //
 // Claude Code (termux) parle un protocole HTTP type API Anthropic. Ce programme
-// expose cette API en local, transmet chaque requête comme un message Discord
-// dans le salon #termux (via le bot), attend la réponse postée dans le salon par
-// l'extension navigateur (qui interroge les IA d'AI Sidebar), et la renvoie à
-// Claude Code.
+// expose cette API en local, transmet la requête COMPLETE (system + tous les
+// messages) dans le salon #termux sous forme de messages marqués [CC:Q:...],
+// attend la réponse de l'extension navigateur (messages marqués [CC:A:...],
+// postés en reply du premier message de la requête), et la renvoie à Claude Code.
 //
 // Variables d'environnement :
 //   DISCORD_BOT_TOKEN    (requis) token du bot Discord
@@ -23,7 +23,7 @@ const PORT = Number(process.env.PORT || 8787);
 const POLL_MS = Number(process.env.POLL_MS || 2000);
 const TIMEOUT_MS = Number(process.env.BRIDGE_TIMEOUT_MS || 180000);
 const API = "https://discord.com/api/v9";
-const MAX_CONTENT = 1900;
+const CHUNK_SIZE = 1800;
 
 if (!BOT_TOKEN) {
   console.error("[bridge] variable DISCORD_BOT_TOKEN manquante");
@@ -49,7 +49,12 @@ async function discord(path, opts = {}, retries = 3) {
     await sleep(wait);
     return discord(path, opts, retries - 1);
   }
-  if (!res.ok) throw new Error(`Discord HTTP ${res.status} sur ${path}`);
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(
+      `Discord HTTP ${res.status} sur ${path}${detail ? ` — ${detail.slice(0, 200)}` : ""}`
+    );
+  }
   return res.json();
 }
 
@@ -70,43 +75,87 @@ function textOf(content) {
     .trim();
 }
 
-function extractPrompt(body) {
-  const messages = Array.isArray(body?.messages) ? body.messages : [];
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i]?.role === "user") {
-      const t = textOf(messages[i].content);
-      if (t) return t;
-    }
-  }
-  return textOf(body?.system ?? "");
+function systemText(system) {
+  if (typeof system === "string") return system;
+  if (Array.isArray(system))
+    return system
+      .map((b) => (b?.type === "text" && typeof b.text === "string" ? b.text : ""))
+      .join("\n");
+  return "";
 }
 
-async function askDiscord(prompt) {
+function reqId() {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function parseMarker(content) {
+  const m = /^\[CC:([QA]):([a-zA-Z0-9]+):(\d+)\/(\d+)\] ?/.exec(String(content || ""));
+  if (!m) return null;
+  return {
+    kind: m[1],
+    req: m[2],
+    i: Number(m[3]),
+    n: Number(m[4]),
+    rest: String(content).slice(m[0].length),
+  };
+}
+
+async function postChunked(kind, req, payload, anchorId) {
+  const parts = [];
+  for (let i = 0; i < payload.length; i += CHUNK_SIZE) {
+    parts.push(payload.slice(i, i + CHUNK_SIZE));
+  }
+  if (!parts.length) parts.push("");
+  const ids = [];
+  for (let i = 0; i < parts.length; i++) {
+    const body = { content: `[CC:${kind}:${req}:${i + 1}/${parts.length}] ${parts[i]}` };
+    if (anchorId) body.message_reference = { message_id: anchorId };
+    const posted = await discord(`/channels/${CHANNEL_ID}/messages`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    ids.push(posted.id);
+    await sleep(400);
+  }
+  return ids;
+}
+
+async function askDiscord(requestBody) {
   await ensureBotId();
-  const posted = await discord(`/channels/${CHANNEL_ID}/messages`, {
-    method: "POST",
-    body: JSON.stringify({ content: prompt.slice(0, MAX_CONTENT) || "(requête vide)" }),
+  const req = reqId();
+  const payload = JSON.stringify({
+    system: systemText(requestBody.system),
+    messages: Array.isArray(requestBody.messages) ? requestBody.messages : [],
   });
-  const ownId = posted.id;
-  console.log(`[bridge] requête postée (${ownId}), ${prompt.length} caractères — attente de la réponse…`);
+  const ids = await postChunked("Q", req, payload, null);
+  const anchor = ids[0];
+  console.log(
+    `[bridge] requête ${req} postée (${ids.length} message(s), ${payload.length} caractères) — attente de la réponse…`
+  );
+  const parts = new Map();
+  let total = null;
+  let afterId = ids[ids.length - 1];
   const deadline = Date.now() + TIMEOUT_MS;
   while (Date.now() < deadline) {
     await sleep(POLL_MS);
-    const msgs = await discord(`/channels/${CHANNEL_ID}/messages?limit=10`).catch(() => null);
+    const msgs = await discord(
+      `/channels/${CHANNEL_ID}/messages?limit=100&after=${afterId}`
+    ).catch(() => null);
     if (!Array.isArray(msgs)) continue;
-    const candidates = msgs
-      .filter((m) => m.author?.id === botUserId && m.id !== ownId)
-      .filter((m) => {
-        try {
-          return BigInt(m.id) > BigInt(ownId);
-        } catch {
-          return false;
-        }
-      })
-      .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
-    if (candidates.length) {
-      const reply = (candidates[0].content || "").trim() || "(réponse vide)";
-      console.log(`[bridge] réponse reçue (${candidates[0].id}), ${reply.length} caractères`);
+    for (const m of msgs) {
+      if (BigInt(m.id) > BigInt(afterId)) afterId = m.id;
+      if (m.author?.id !== botUserId) continue;
+      if (m.message_reference?.message_id !== anchor) continue;
+      const p = parseMarker(m.content);
+      if (!p || p.kind !== "A" || p.req !== req) continue;
+      parts.set(p.i, p.rest);
+      total = p.n;
+    }
+    if (total !== null && parts.size >= total) {
+      let text = "";
+      for (let i = 1; i <= total; i++) text += parts.get(i) ?? "";
+      const reply = text.trim() || "(réponse vide)";
+      console.log(`[bridge] réponse reçue, ${reply.length} caractères`);
       return reply;
     }
   }
@@ -142,7 +191,14 @@ function sseMessage(res, text, model) {
     "Cache-Control": "no-cache",
     Connection: "keep-alive",
   });
-  const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  let closed = false;
+  res.on("close", () => {
+    closed = true;
+  });
+  const send = (event, data) => {
+    if (closed) return;
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
   send("message_start", {
     type: "message_start",
     message: {
@@ -176,7 +232,7 @@ function sseMessage(res, text, model) {
     usage: { output_tokens: Math.ceil(text.length / 4) },
   });
   send("message_stop", { type: "message_stop" });
-  res.end();
+  if (!closed) res.end();
 }
 
 function sendError(res, err, stream) {
@@ -191,6 +247,14 @@ function sendError(res, err, stream) {
     res.writeHead(502, { "Content-Type": "application/json" });
     res.end(payload);
   }
+}
+
+function approxTokens(body) {
+  let chars = systemText(body?.system).length;
+  for (const m of Array.isArray(body?.messages) ? body.messages : []) {
+    chars += textOf(m?.content).length;
+  }
+  return Math.ceil(chars / 4);
 }
 
 const server = http.createServer((req, res) => {
@@ -209,14 +273,13 @@ const server = http.createServer((req, res) => {
       }
       const model = body.model || "claude-bridge";
       const stream = !!body.stream;
-      const prompt = extractPrompt(body);
-      if (!prompt) {
-        sendError(res, new Error("requête sans texte utilisateur"), stream);
+      if (!Array.isArray(body.messages) || !body.messages.length) {
+        sendError(res, new Error("requête sans messages"), stream);
         return;
       }
       chain = chain.then(async () => {
         try {
-          const text = await askDiscord(prompt);
+          const text = await askDiscord(body);
           if (stream) sseMessage(res, text, model);
           else jsonMessage(res, text, model);
         } catch (err) {
@@ -237,7 +300,7 @@ const server = http.createServer((req, res) => {
         body = JSON.parse(raw || "{}");
       } catch {}
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ input_tokens: Math.ceil(extractPrompt(body).length / 4) }));
+      res.end(JSON.stringify({ input_tokens: approxTokens(body) }));
     });
     return;
   }
