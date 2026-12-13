@@ -10,16 +10,25 @@ const STALE_MS = 10 * 60 * 1000;
 const RATE_MAX = 30;
 const RATE_WINDOW = 10 * 60 * 1000;
 
+const DISCORD_API = "https://discord.com/api/v9";
+const CHANNEL_ID = "1581774502713495712";
+const POLL_MS = 4000;
+const POSTED_KEEP = 50;
+
 let session = null;
 let billingWs = null;
 let billingModels = [];
 let billingReconnectTimer = null;
 let modelsWaiters = [];
-let relayTabId = null;
 let history = [];
+const callTimes = [];
+
+let config = { token: "", enabled: true };
+let lastMessageId = null;
+const ourPostedIds = new Set();
 const queue = [];
 let processing = false;
-const callTimes = [];
+let loopRunning = false;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LOG = (...a) => console.log("[Claude Relay SW]", ...a);
@@ -158,16 +167,6 @@ function connectBilling() {
     .catch(() => scheduleBillingReconnect());
 }
 
-function closeBilling() {
-  if (billingWs) {
-    try {
-      billingWs.close();
-    } catch {
-      /* ignore */
-    }
-  }
-}
-
 function scheduleBillingReconnect() {
   if (billingReconnectTimer) return;
   billingReconnectTimer = setTimeout(() => {
@@ -200,11 +199,26 @@ async function persistHistory() {
 }
 
 chrome.storage.session
-  .get("relayHistory")
+  .get(["relayHistory", "relayLastMessageId", "relayPostedIds"])
   .then((v) => {
     if (Array.isArray(v?.relayHistory)) history = v.relayHistory;
+    if (v?.relayLastMessageId) lastMessageId = v.relayLastMessageId;
+    if (Array.isArray(v?.relayPostedIds)) {
+      for (const id of v.relayPostedIds) ourPostedIds.add(id);
+    }
   })
   .catch(() => {});
+
+async function persistRelayState() {
+  try {
+    await chrome.storage.session.set({
+      relayLastMessageId: lastMessageId,
+      relayPostedIds: [...ourPostedIds].slice(-POSTED_KEEP),
+    });
+  } catch {
+    /* session storage unavailable */
+  }
+}
 
 async function chatOnce(body) {
   const res = await fetch(`${CHAT_BASE}${API_PATH}/chat`, {
@@ -257,7 +271,13 @@ async function chatWithRetry(body) {
       return chatOnce(body);
     }
     if (err.status === 503) {
-      closeBilling();
+      if (billingWs) {
+        try {
+          billingWs.close();
+        } catch {
+          /* ignore */
+        }
+      }
       await sleep(2500);
       if (!billingModels.length) await waitForModels(6000);
       return chatOnce(body);
@@ -305,6 +325,49 @@ function rateLimited() {
   return false;
 }
 
+async function setStatus(state, detail = "") {
+  try {
+    await chrome.storage.local.set({
+      relayStatus: { state, detail: String(detail).slice(0, 300), ts: Date.now() },
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+function discordHeaders() {
+  return {
+    Authorization: `Bot ${config.token}`,
+    "Content-Type": "application/json",
+  };
+}
+
+async function postReply(content) {
+  const res = await fetch(`${DISCORD_API}/channels/${CHANNEL_ID}/messages`, {
+    method: "POST",
+    headers: discordHeaders(),
+    body: JSON.stringify({
+      content: String(content ?? "").slice(0, 2000) || "(réponse vide)",
+    }),
+  });
+  if (res.status === 429) {
+    const data = await res.json().catch(() => ({}));
+    await sleep(Math.ceil((data.retry_after ?? 1) * 1000));
+    return postReply(content);
+  }
+  if (!res.ok) throw new Error(`post Discord HTTP ${res.status}`);
+  const msg = await res.json().catch(() => null);
+  if (msg?.id) {
+    ourPostedIds.add(msg.id);
+    if (ourPostedIds.size > POSTED_KEEP) {
+      const it = ourPostedIds.values().next();
+      ourPostedIds.delete(it.value);
+    }
+    await persistRelayState();
+  }
+  return true;
+}
+
 async function processQueue() {
   if (processing) return;
   processing = true;
@@ -313,39 +376,128 @@ async function processQueue() {
     if (Date.now() - item.ts > STALE_MS) continue;
     if (rateLimited()) continue;
     try {
-      LOG("envoi à l'IA du message de", item.author);
+      LOG("envoi à l'IA du message de", item.author, JSON.stringify(item.text.slice(0, 60)));
       const reply = await aiReply(item.text, item.author);
       LOG("réponse IA :", JSON.stringify(reply.slice(0, 80)));
-      if (reply && relayTabId != null) {
-        chrome.tabs
-          .sendMessage(relayTabId, { type: "claude-relay:reply", text: reply })
-          .catch(() => LOG("onglet Discord injoignable pour la réponse"));
-      }
+      await postReply(reply);
+      LOG("réponse postée dans le salon");
+      await setStatus("running");
     } catch (err) {
-      LOG("échec du chat:", err?.message ?? err);
+      LOG("échec:", err?.message ?? err);
+      await setStatus("error", err?.message ?? String(err));
     }
     await sleep(1200);
   }
   processing = false;
 }
 
-chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (msg?.type === "claude-relay:hello") {
-    relayTabId = sender.tab?.id ?? relayTabId;
-    LOG("onglet Discord enregistré:", relayTabId);
-    connectBilling();
+async function tick() {
+  const res = await fetch(
+    `${DISCORD_API}/channels/${CHANNEL_ID}/messages?limit=10`,
+    { headers: { Authorization: `Bot ${config.token}` } }
+  );
+  if (res.status === 401) throw new Error("Token du bot invalide (401)");
+  if (res.status === 403)
+    throw new Error("Accès refusé au salon (403) — le bot est-il sur le serveur ?");
+  if (res.status === 429) {
+    const data = await res.json().catch(() => ({}));
+    await sleep(Math.ceil((data.retry_after ?? 1) * 1000));
     return;
   }
-  if (msg?.type === "claude-relay:message") {
-    relayTabId = sender.tab?.id ?? relayTabId;
-    LOG("message salon reçu de", msg.author, "→", JSON.stringify(String(msg.text ?? "").slice(0, 60)));
+  if (!res.ok) throw new Error(`Discord HTTP ${res.status}`);
+  const msgs = await res.json();
+  if (!Array.isArray(msgs) || !msgs.length) return;
+  const newest = msgs[0].id;
+  if (!lastMessageId) {
+    lastMessageId = newest;
+    await persistRelayState();
+    LOG("démarrage — historique ignoré, dernier message:", newest);
+    return;
+  }
+  const fresh = msgs
+    .filter((m) => {
+      try {
+        return BigInt(m.id) > BigInt(lastMessageId);
+      } catch {
+        return false;
+      }
+    })
+    .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+  lastMessageId = newest;
+  await persistRelayState();
+  for (const m of fresh) {
+    if (ourPostedIds.has(m.id)) continue;
+    const text = (m.content || "").trim();
+    if (!text) continue;
     if (queue.length < QUEUE_LIMIT) {
       queue.push({
-        text: String(msg.text ?? "").slice(0, 4000),
-        author: String(msg.author ?? "inconnu").slice(0, 60),
+        text: text.slice(0, 4000),
+        author: m.author?.username ?? "inconnu",
         ts: Date.now(),
       });
     }
+  }
+  if (fresh.length) {
+    await setStatus("running");
     processQueue();
   }
+}
+
+async function loop() {
+  while (loopRunning) {
+    try {
+      await tick();
+    } catch (err) {
+      LOG("erreur de polling:", err?.message ?? err);
+      await setStatus("error", err?.message ?? String(err));
+      await sleep(6000);
+      continue;
+    }
+    if (!config.enabled || !config.token) {
+      loopRunning = false;
+      await setStatus(config.enabled ? "no_token" : "off");
+      return;
+    }
+    await sleep(POLL_MS);
+  }
+}
+
+function ensureLoop() {
+  if (loopRunning) return;
+  if (!config.enabled || !config.token) {
+    setStatus(config.enabled ? "no_token" : "off");
+    return;
+  }
+  loopRunning = true;
+  LOG("boucle de surveillance démarrée — salon", CHANNEL_ID);
+  setStatus("running");
+  loop();
+}
+
+function applyConfig(v) {
+  config.token = (v?.discordBotToken || "").trim();
+  config.enabled = v?.claudeRelayEnabled !== false;
+  ensureLoop();
+}
+
+chrome.storage.local
+  .get(["discordBotToken", "claudeRelayEnabled"])
+  .then(applyConfig)
+  .catch(() => {});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (changes.discordBotToken || changes.claudeRelayEnabled) {
+    chrome.storage.local
+      .get(["discordBotToken", "claudeRelayEnabled"])
+      .then(applyConfig)
+      .catch(() => {});
+  }
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  chrome.storage.local
+    .get(["discordBotToken", "claudeRelayEnabled"])
+    .then(applyConfig)
+    .catch(() => {});
 });

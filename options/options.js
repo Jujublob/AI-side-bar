@@ -1,0 +1,67 @@
+const $ = (id) => document.getElementById(id);
+const tokenEl = $("token");
+const showEl = $("show");
+const saveBtn = $("save");
+const saveMsg = $("save-msg");
+const enabledEl = $("enabled");
+const statusEl = $("status");
+
+chrome.storage.local.get(["discordBotToken", "claudeRelayEnabled"]).then((v) => {
+  if (v.discordBotToken) tokenEl.value = v.discordBotToken;
+  enabledEl.checked = v.claudeRelayEnabled !== false;
+});
+
+saveBtn.addEventListener("click", () => {
+  const token = tokenEl.value.trim();
+  chrome.storage.local
+    .set({ discordBotToken: token, claudeRelayEnabled: enabledEl.checked })
+    .then(() => {
+      saveMsg.textContent = "✓ enregistré";
+      setTimeout(() => (saveMsg.textContent = ""), 2500);
+    })
+    .catch((err) => {
+      saveMsg.textContent = `erreur: ${err.message}`;
+    });
+});
+
+enabledEl.addEventListener("change", () => {
+  chrome.storage.local.set({ claudeRelayEnabled: enabledEl.checked });
+});
+
+showEl.addEventListener("change", () => {
+  tokenEl.type = showEl.checked ? "text" : "password";
+});
+
+const STATE_LABELS = {
+  running: "✅ Relais actif — surveillance du salon toutes les 4 s",
+  off: "⏸️ Relais désactivé",
+  no_token: "⚠️ Aucun token enregistré — colle le token du bot ci-dessus",
+  error: "❌ Erreur",
+};
+
+function fmtAge(ts) {
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (s < 60) return `il y a ${s} s`;
+  return `il y a ${Math.round(s / 60)} min`;
+}
+
+function renderStatus(st) {
+  if (!st) {
+    statusEl.textContent = "En attente d'activité du service worker…";
+    return;
+  }
+  let text = STATE_LABELS[st.state] ?? st.state;
+  if (st.state === "error" && st.detail) text += `\n${st.detail}`;
+  if (st.ts) text += `\nDernière activité : ${fmtAge(st.ts)}`;
+  statusEl.textContent = text;
+}
+
+function refreshStatus() {
+  chrome.storage.local
+    .get("relayStatus")
+    .then((v) => renderStatus(v.relayStatus))
+    .catch(() => {});
+}
+
+refreshStatus();
+setInterval(refreshStatus, 2000);
