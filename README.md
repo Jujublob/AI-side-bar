@@ -18,7 +18,7 @@
 2. Activer le « Mode développeur »
 3. « Charger l'extension non empaquetée » → sélectionner le dossier `claude-ai-sidebar/`
 
-Ou charger l'archive : `Claude_AI-Sidebar_merged_1.55.0.zip` (dézipper puis charger le dossier).
+Ou charger l'archive : `Claude_AI-Sidebar_merged_1.56.0.zip` (dézipper puis charger le dossier).
 
 > **Important** : après chaque mise à jour qui touche le manifest (permissions, panneau par défaut), **supprimer puis re-ajouter** l'extension dans `chrome://extensions` pour que le nouveau manifeste soit pris en compte.
 
@@ -38,6 +38,17 @@ L'extension fusionnée inclut un **mode agent** : les IA d'AI Sidebar peuvent ma
 - **Vision par screenshot** (v1.53.0) : chaque observation est accompagnée d'une capture PNG de l'onglet visible (case « Screenshot à chaque étape », désactivable), réutilisant le mécanisme natif d'AI Sidebar (`page-capture:request` → `chrome.tabs.captureVisibleTab`). L'image part au modèle au format natif d'AI Sidebar (part `{type:"file", mediaType, url:"data:image/png;base64,…"}`) ; le modèle peut aussi la demander via l'action `{"action":"screenshot"}`.
 - **Implémentation (v1.55.0)** : `agent/page-agent.js` (script injecté dans la page du panneau : hook sur le `fetch` du chat → injection protocole + snapshot + screenshot, lecture SSE de la réponse, exécution des actions via `chrome.scripting`, auto-continuation via le composer) ; `agent/sw-agent.js` (bridge minimal, importé en fin de `assets/main.ts-CJ-L997r.js`).
 
+### Relais Discord — salon « termux » (v1.56.0)
+
+Quand un onglet Discord (discord.com) est ouvert — même en arrière-plan — l'extension surveille le salon `terminal salon / termux` (canal `1581774502713495712`) :
+
+- **Chaque message du salon** (y compris ceux des bots) est envoyé à l'IA (pipeline de chat AI Sidebar, modèle Anthropic Claude par défaut, historique de conversation conservé).
+- **La réponse de l'IA est postée dans le salon** automatiquement (via le composer de Discord, sans toucher à l'API Discord).
+- **Fonctionne en arrière-plan** : pas besoin d'ouvrir le panneau de l'extension ni de rester sur l'onglet Discord ; l'onglet Discord peut rester derrière, tu navigues normalement. L'onglet doit juste rester ouvert (l'extension observe la page Discord).
+- **Activé par défaut** ; interrupteur « 🔗 Salon IA : ON/OFF » en bas à gauche de Discord (état mémorisé).
+- Protection anti-boucle (les messages envoyés par l'IA ne sont pas re-traités) et limitation de débit (max 30 appels IA / 10 min).
+- Implémentation : `discord/relay-content.js` (observation DOM du salon + envoi via composer, content script discord.com) et `discord/relay-sw.js` (session + WebSocket billing + appel chat + file d'attente, importé dans le service worker).
+
 ### Limites connues
 
 - Les fonctionnalités d'agent de l'extension Claude (contrôle du navigateur via claude.ai) ne sont pas reprises telles quelles : leur intelligence tournait côté serveur claude.ai. À la place, l'extension intègre son propre agent (voir « Claude Agent ») piloté par les modèles d'AI Sidebar, avec vision par screenshot et lecture du DOM.
@@ -48,4 +59,4 @@ L'extension fusionnée inclut un **mode agent** : les IA d'AI Sidebar peuvent ma
 - `Claude_1.0.112.zip` — extension Claude d'origine (référence)
 - `AI Sidebar_ your AI assistant in every tab_1.50.3 (1).zip` — AI Sidebar d'origine (référence)
 - `claude-ai-sidebar/` — extension fusionnée (à charger)
-- `Claude_AI-Sidebar_merged_1.55.0.zip` — archive de l'extension fusionnée
+- `Claude_AI-Sidebar_merged_1.56.0.zip` — archive de l'extension fusionnée
