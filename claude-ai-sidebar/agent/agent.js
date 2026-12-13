@@ -23,6 +23,7 @@ Respond with EXACTLY ONE JSON object and nothing else (no markdown, no commentar
 {"action":"back"}
 {"action":"newTab","url":"https://..."}
 {"action":"read"}
+{"action":"screenshot"}
 {"action":"wait","ms":1500}
 {"action":"done","summary":"<short summary of what was accomplished>"}
 {"action":"fail","reason":"<why the task cannot be completed>"}
@@ -30,6 +31,7 @@ Respond with EXACTLY ONE JSON object and nothing else (no markdown, no commentar
 Rules:
 - Use refs EXACTLY as given in the latest OBSERVATION; refs change between pages.
 - After navigate/newTab you will receive the new page state.
+- Each OBSERVATION usually includes a screenshot of the visible tab area attached as an image. Use it to understand layout, find visual targets, and verify the effect of your actions. If no screenshot is attached and you need one, use the "screenshot" action.
 - Prefer "read" when you need more page content before deciding.
 - Prefer "submit":true when a form should be sent after typing.
 - Never invent elements that are not in the observation. If the page does not allow the task, use "fail".
@@ -44,6 +46,7 @@ const stopBtn = $("ag-stop");
 const newBtn = $("ag-new");
 const chatBtn = $("ag-chat-btn");
 const modelEl = $("ag-model");
+const shotEl = $("ag-shot");
 
 let session = null;
 let running = false;
@@ -51,6 +54,8 @@ let stopRequested = false;
 let abortController = null;
 let apiMessages = [];
 let targetTabId = null;
+let resultLine = "";
+let pendingImage = null;
 
 function setStatus(text, cls = "") {
   statusEl.textContent = text;
@@ -155,10 +160,40 @@ function toApiMessages() {
     out.push({
       id: `msg-${i}-${Date.now()}`,
       role: m.role,
-      parts: [{ type: "text", text: m.content }],
+      parts: m.parts,
     });
   }
   return out;
+}
+
+function textPart(text) {
+  return { type: "text", text };
+}
+
+function filePart(dataUrl, filename) {
+  const match = /^data:([^;,]+);base64,(.*)$/s.exec(dataUrl);
+  if (!match) return null;
+  return {
+    type: "file",
+    mediaType: match[1],
+    url: dataUrl,
+    filename,
+  };
+}
+
+async function captureScreenshot() {
+  try {
+    const res = await chrome.runtime.sendMessage({
+      type: "page-capture:request",
+      mode: "screenshot",
+    });
+    if (res && res.ok && typeof res.imageBase64 === "string" && res.imageBase64) {
+      return `data:${res.imageMimeType || "image/png"};base64,${res.imageBase64}`;
+    }
+  } catch {
+    /* capture unavailable */
+  }
+  return null;
 }
 
 async function chatOnce(signal) {
@@ -541,6 +576,16 @@ function formatObservation(state, extra) {
 }
 
 async function doAction(cmd) {
+  if (cmd.action === "screenshot") {
+    const url = await captureScreenshot();
+    return url
+      ? {
+          ok: true,
+          info: "capture d'écran effectuée, jointe à la prochaine observation",
+          screenshot: url,
+        }
+      : { ok: false, info: "capture d'écran impossible" };
+  }
   if (cmd.action === "wait") {
     await new Promise((r) => setTimeout(r, Math.min(10000, cmd.ms ?? 1500)));
     return { ok: true, info: "attente terminée" };
@@ -583,7 +628,9 @@ function checkStop() {
 }
 
 async function runAgent(goal) {
-  apiMessages = [{ role: "user", content: goal }];
+  apiMessages = [{ role: "user", parts: [textPart(goal)] }];
+  resultLine = "";
+  pendingImage = null;
   running = true;
   stopRequested = false;
   abortController = new AbortController();
@@ -610,16 +657,30 @@ async function runAgent(goal) {
       if (!state) throw new Error("Impossible de lire l'onglet (page protégée ?).");
 
       const isStep = apiMessages.length > 1;
-      apiMessages.push({
-        role: "user",
-        content: `OBSERVATION${isStep ? " (après ton action)" : ""}:\n${formatObservation(state)}`,
-      });
+      const obsParts = [
+        textPart(
+          `OBSERVATION${isStep ? " (après ton action)" : ""}:\n${formatObservation(state, resultLine)}`
+        ),
+      ];
+      const shot = shotEl.checked || pendingImage
+        ? await captureScreenshot()
+        : null;
+      const shotUrl = shotEl.checked ? shot : pendingImage;
+      if (shotUrl) {
+        const imgPart = filePart(shotUrl, "screenshot.png");
+        if (imgPart) {
+          obsParts.push(imgPart);
+          addLog("obs", "Screenshot", "Capture jointe à cette observation.");
+        }
+      }
+      pendingImage = null;
+      apiMessages.push({ role: "user", parts: obsParts });
 
       checkStop();
       setStatus(`Étape ${step}/${MAX_STEPS} — réflexion…`, "busy");
       const { text } = await chatWithRetry(abortController.signal);
       const action = extractJson(text);
-      apiMessages.push({ role: "assistant", content: text });
+      apiMessages.push({ role: "assistant", parts: [textPart(text)] });
       if (!action || typeof action.action !== "string") {
         addLog("error", "Réponse non valide", text.slice(0, 500));
         throw new Error("Le modèle n'a pas renvoyé d'action JSON.");
@@ -653,12 +714,8 @@ async function runAgent(goal) {
         ? `RÉSULTAT: OK — ${result.info ?? ""}`
         : `RÉSULTAT: ERREUR — ${result?.info ?? "échec de l'action"}`;
       addLog("obs", "Résultat", obs.slice(0, 1500));
-      if (result?.ok && result.info && result.info.length > 200) {
-        apiMessages.push({
-          role: "user",
-          content: `OBSERVATION COMPLÉMENTAIRE (lecture):\n${result.info}`,
-        });
-      }
+      resultLine = obs.slice(0, 6000);
+      if (result?.ok && result.screenshot) pendingImage = result.screenshot;
     }
     addLog("error", "Limite", `${MAX_STEPS} étapes atteintes sans conclusion.`);
     setStatus("Limite d'étapes", "error");
@@ -699,6 +756,8 @@ stopBtn.addEventListener("click", () => {
 newBtn.addEventListener("click", () => {
   if (running) return;
   apiMessages = [];
+  resultLine = "";
+  pendingImage = null;
   logEl.textContent = "";
   setStatus("Prêt");
 });

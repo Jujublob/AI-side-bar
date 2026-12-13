@@ -79,6 +79,19 @@ body {
   font-size: 12px;
 }
 
+.ag-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ag-check input {
+  accent-color: var(--accent);
+}
+
 .ag-status {
   margin-left: auto;
   font-size: 12px;
