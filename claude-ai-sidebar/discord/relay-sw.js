@@ -22,6 +22,7 @@ let processing = false;
 const callTimes = [];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LOG = (...a) => console.log("[Claude Relay SW]", ...a);
 
 function isValidSession(s) {
   return (
@@ -312,14 +313,16 @@ async function processQueue() {
     if (Date.now() - item.ts > STALE_MS) continue;
     if (rateLimited()) continue;
     try {
+      LOG("envoi à l'IA du message de", item.author);
       const reply = await aiReply(item.text, item.author);
+      LOG("réponse IA :", JSON.stringify(reply.slice(0, 80)));
       if (reply && relayTabId != null) {
         chrome.tabs
           .sendMessage(relayTabId, { type: "claude-relay:reply", text: reply })
-          .catch(() => {});
+          .catch(() => LOG("onglet Discord injoignable pour la réponse"));
       }
     } catch (err) {
-      console.warn("claude-relay: chat failed:", err?.message ?? err);
+      LOG("échec du chat:", err?.message ?? err);
     }
     await sleep(1200);
   }
@@ -329,10 +332,13 @@ async function processQueue() {
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg?.type === "claude-relay:hello") {
     relayTabId = sender.tab?.id ?? relayTabId;
+    LOG("onglet Discord enregistré:", relayTabId);
+    connectBilling();
     return;
   }
   if (msg?.type === "claude-relay:message") {
     relayTabId = sender.tab?.id ?? relayTabId;
+    LOG("message salon reçu de", msg.author, "→", JSON.stringify(String(msg.text ?? "").slice(0, 60)));
     if (queue.length < QUEUE_LIMIT) {
       queue.push({
         text: String(msg.text ?? "").slice(0, 4000),
