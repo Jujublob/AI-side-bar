@@ -10,18 +10,23 @@ Il permet à **Claude Code** (ton programme termux) d'utiliser les **IA de l'ext
 Claude Code (termux)
    │  API Anthropic locale (http://127.0.0.1:8787)
    ▼
-bridge.mjs ── poste le prompt dans #termux (via le bot, token Discord)
+bridge.mjs ── poste la requête COMPLÈTE (system + tous les messages) dans #termux,
+   │           découpée en messages marqués [CC:Q:<id>:i/n] (via le bot)
    ▼
 salon #termux (IA terminal)
    ▼
-extension navigateur « Claude » ── envoie le message aux IA d'AI Sidebar
+extension navigateur « Claude » ── réassemble les morceaux, envoie la conversation
+   │                               complète aux IA d'AI Sidebar
    ▼
-l'extension poste la réponse dans #termux (avec l'identité du bot)
+l'extension poste la réponse en reply du 1er message de la requête,
+découpée en messages marqués [CC:A:<id>:i/n]
    ▼
-bridge.mjs ── récupère la réponse et la renvoie à Claude Code
+bridge.mjs ── réassemble les morceaux (match par reply Discord) et renvoie la réponse à Claude Code
 ```
 
 ## Installation (termux)
+
+Nécessite **Node.js 18 ou plus** (pour le `fetch` global) :
 
 ```sh
 pkg install nodejs
@@ -67,7 +72,8 @@ Claude Code enverra alors toutes ses requêtes de modèle au bridge, qui les fer
 ## Limites connues
 
 - **Texte seul** : les appels d'outils (tool use) de Claude Code ne passent pas par un salon Discord — le modèle renvoie du texte. Claude Code fonctionnera en mode conversation ; les opérations agents complexes peuvent être dégradées.
-- **~1900 caractères** par message (limite Discord), réponses tronquées à 2000 par l'extension.
+- **Découpage Discord** : requêtes et réponses sont découpées en messages de ~1800 caractères (marqués `[CC:...]`) et réassemblées automatiquement des deux côtés.
 - **Une requête à la fois** : les requêtes parallèles de Claude Code sont mises en file d'attente.
-- **Salon partagé** : si tu discutes en même temps dans #termux, une réponse destinée à ton propre message peut être récupérée par le bridge. Le mieux : salon dédié pendant l'utilisation de Claude Code.
-- **Latence** : ~4 s (polling extension) + ~2 s (polling bridge) minimum par échange.
+- **Latence** : ~4 s (polling extension) + ~2 s (polling bridge) minimum par échange, plus le temps de poster les morceaux si la requête est grosse.
+- **Démarrage à froid** : au lancement de l'extension, l'historique existant du salon est ignoré (seuls les messages postés après sont traités). Poste ta requête Claude Code après que la page d'options affiche « ✅ Relais actif ».
+- **Sécurité** : le token du bot est stocké uniquement dans `chrome.storage.local` (plus de sync Google). Le salon #termux doit rester privé : n'importe qui y écrivant peut injecter des prompts au modèle.
