@@ -18,6 +18,7 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const normalize = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+  const LOG = (...a) => console.log("[Claude Relay]", ...a);
 
   chrome.storage.local
     .get("claudeRelayEnabled")
@@ -60,7 +61,7 @@
     return lastAuthor;
   }
 
-  function handle(li) {
+  function handle(li, requireTime = false) {
     if (seen.has(li.id)) return;
     seen.add(li.id);
     if (seen.size > 800) {
@@ -75,9 +76,12 @@
     if (timeEl) {
       const ts = Date.parse(timeEl.getAttribute("datetime"));
       if (Number.isFinite(ts) && Date.now() - ts > RECENT_WINDOW_MS) return;
+    } else if (requireTime) {
+      return;
     }
     if (isEcho(text)) return;
     const author = extractAuthor(li);
+    LOG("message capturé de", author, "→", JSON.stringify(text.slice(0, 60)));
     try {
       chrome.runtime.sendMessage({
         type: "claude-relay:message",
@@ -85,7 +89,7 @@
         author,
       });
     } catch {
-      /* extension context gone */
+      LOG("extension injoignable (contexte invalide)");
     }
   }
 
@@ -101,8 +105,12 @@
       }
     }
     if (!added.length) return;
-    if (warmup || added.length > MAX_BATCH) {
+    if (warmup) {
       for (const li of added) seen.add(li.id);
+      return;
+    }
+    if (added.length > MAX_BATCH) {
+      for (const li of added) handle(li, true);
       return;
     }
     for (const li of added) handle(li);
@@ -198,9 +206,13 @@
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg?.type === "claude-relay:reply") {
+      LOG("réponse de l'IA reçue →", JSON.stringify(String(msg.text ?? "").slice(0, 60)));
       rememberEcho(msg.text);
       sendToChannel(msg.text)
-        .then((ok) => sendResponse({ ok }))
+        .then((ok) => {
+          LOG(ok ? "réponse postée dans le salon" : "ÉCHEC de l'envoi dans le salon");
+          sendResponse({ ok });
+        })
         .catch(() => sendResponse({ ok: false }));
       return true;
     }
@@ -248,15 +260,17 @@
   }
 
   function init() {
+    LOG("content script actif sur discord.com — salon cible", CHANNEL_ID);
     try {
       chrome.runtime.sendMessage({ type: "claude-relay:hello" });
     } catch {
-      /* extension context gone */
+      LOG("extension injoignable (recharger l'extension ?)");
     }
     mountPill();
     startObserver();
     setTimeout(() => {
       warmup = false;
+      LOG("période d'échauffement terminée — surveillance active");
     }, WARMUP_MS);
   }
 
