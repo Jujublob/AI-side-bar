@@ -837,7 +837,7 @@ newBtn.addEventListener("click", () => {
 });
 
 chatBtn.addEventListener("click", () => {
-  chrome.runtime.sendMessage({ type: "claude-agent:switch-panel" });
+  location.href = chrome.runtime.getURL("src/apps/sidepanel/index.html");
 });
 
 addLog(
