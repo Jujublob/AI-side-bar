@@ -1,0 +1,78 @@
+{
+  "manifest_version": 3,
+  "name": "Claude",
+  "version": "1.51.0",
+  "default_locale": "en",
+  "description": "Claude in Chrome — powered by AI Sidebar",
+  "icons": {
+    "16": "icons/favicon-16x16.png",
+    "32": "icons/favicon-32x32.png",
+    "48": "icons/favicon-48x48.png",
+    "64": "icons/favicon-64x64.png",
+    "128": "icons/favicon-128x128.png"
+  },
+  "action": {
+    "default_title": "Open Claude",
+    "default_icon": {
+      "16": "icons/favicon-16x16.png",
+      "32": "icons/favicon-32x32.png",
+      "48": "icons/favicon-48x48.png",
+      "64": "icons/favicon-64x64.png",
+      "128": "icons/favicon-128x128.png"
+    }
+  },
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "sidePanel",
+    "scripting",
+    "storage",
+    "identity",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "https://auth.aisidebar.pro/*",
+    "https://chat.aisidebar.pro/*",
+    "https://billing.aisidebar.pro/*",
+    "https://fonts.aisidebar.pro/*",
+    "https://api.openai.com/*",
+    "https://eu.i.posthog.com/*"
+  ],
+  "optional_permissions": [],
+  "optional_host_permissions": [
+    "<all_urls>"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://eu.i.posthog.com; connect-src 'self' https://auth.aisidebar.pro https://chat.aisidebar.pro https://billing.aisidebar.pro wss://billing.aisidebar.pro https://fonts.aisidebar.pro https://api.openai.com https://eu.i.posthog.com"
+  },
+  "web_accessible_resources": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "resources": [
+        "src/apps/grant/grant.html",
+        "src/apps/grant/grant.js",
+        "src/apps/welcome/welcome.html",
+        "src/apps/welcome/welcome.js"
+      ],
+      "use_dynamic_url": false
+    }
+  ],
+  "side_panel": {
+    "default_path": "src/apps/sidepanel/index.html"
+  },
+  "background": {
+    "service_worker": "service-worker-loader.js",
+    "type": "module"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+E",
+        "mac": "Command+E"
+      },
+      "description": "Open Claude sidebar"
+    }
+  }
+}

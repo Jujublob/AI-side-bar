@@ -1,0 +1,1078 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>AI Chat Installed Successfully</title>
+    <style>
+      /* Inter — bundled locally (public/fonts), weights used on this page. */
+      /* cyrillic-ext 400 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("/fonts/inter-400-cyrillic-ext.woff2") format("woff2");
+        unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+      }
+      /* cyrillic 400 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("/fonts/inter-400-cyrillic.woff2") format("woff2");
+        unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+      }
+      /* latin-ext 400 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("/fonts/inter-400-latin-ext.woff2") format("woff2");
+        unicode-range:
+          U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+          U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+          U+2C60-2C7F, U+A720-A7FF;
+      }
+      /* latin 400 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("/fonts/inter-400-latin.woff2") format("woff2");
+        unicode-range:
+          U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+          U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      /* cyrillic-ext 500 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url("/fonts/inter-500-cyrillic-ext.woff2") format("woff2");
+        unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+      }
+      /* cyrillic 500 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url("/fonts/inter-500-cyrillic.woff2") format("woff2");
+        unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+      }
+      /* latin-ext 500 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url("/fonts/inter-500-latin-ext.woff2") format("woff2");
+        unicode-range:
+          U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+          U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+          U+2C60-2C7F, U+A720-A7FF;
+      }
+      /* latin 500 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url("/fonts/inter-500-latin.woff2") format("woff2");
+        unicode-range:
+          U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+          U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      /* cyrillic-ext 600 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 600;
+        font-display: swap;
+        src: url("/fonts/inter-600-cyrillic-ext.woff2") format("woff2");
+        unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+      }
+      /* cyrillic 600 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 600;
+        font-display: swap;
+        src: url("/fonts/inter-600-cyrillic.woff2") format("woff2");
+        unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+      }
+      /* latin-ext 600 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 600;
+        font-display: swap;
+        src: url("/fonts/inter-600-latin-ext.woff2") format("woff2");
+        unicode-range:
+          U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+          U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+          U+2C60-2C7F, U+A720-A7FF;
+      }
+      /* latin 600 */
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 600;
+        font-display: swap;
+        src: url("/fonts/inter-600-latin.woff2") format("woff2");
+        unicode-range:
+          U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+          U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      :root {
+        color-scheme: light dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        background: #ffffff;
+        color: #0a0a0a;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      .page {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        padding: 48px 64px;
+        position: relative;
+        overflow: hidden;
+        isolation: isolate;
+        background:
+          linear-gradient(
+            180deg,
+            rgba(37, 115, 233, 0.2) 0%,
+            rgba(37, 115, 233, 0.06) 50%,
+            rgba(37, 115, 233, 0.02) 100%
+          ),
+          #ffffff;
+      }
+      /* Background ellipses */
+      .bg-ellipse-right,
+      .bg-ellipse-left {
+        position: absolute;
+        pointer-events: none;
+      }
+      .bg-ellipse-right {
+        width: 601px;
+        height: 759px;
+        right: -338px;
+        bottom: -407px;
+        background: #2573e9;
+        filter: blur(300px);
+        border-radius: 50%;
+        z-index: 0;
+      }
+      .bg-ellipse-left {
+        width: 601px;
+        height: 759px;
+        left: -349px;
+        top: -512px;
+        background: #2573e9;
+        filter: blur(300px);
+        border-radius: 50%;
+        z-index: 1;
+      }
+      .bg-blob {
+        position: absolute;
+        pointer-events: none;
+        z-index: 2;
+      }
+      .bg-blob-tl {
+        width: 160px;
+        height: 383px;
+        left: -24px;
+        top: -32px;
+      }
+      .bg-blob-br {
+        width: 142px;
+        height: 553px;
+        right: -18px;
+        bottom: -24px;
+      }
+
+      /* Content */
+      .content {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 56px;
+        width: 720px;
+        max-width: 100%;
+        position: relative;
+        z-index: 4;
+      }
+
+      /* Title */
+      #page-title {
+        margin: 0;
+        width: 720px;
+        max-width: 100%;
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        font-style: normal;
+        font-weight: 600;
+        font-size: 86px;
+        line-height: 90px;
+        text-align: center;
+        color: #0a0a0a;
+      }
+      #page-title .accent {
+        color: #2573e9;
+      }
+
+      /* Pin demo */
+      .pin-demo {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 24px;
+        width: 720px;
+        max-width: 100%;
+      }
+
+      /* Browser mock */
+      .browser-mock {
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 0;
+        width: 720px;
+        max-width: 100%;
+        min-width: 320px;
+        height: 361px;
+        background: #ffffff;
+        border: 1px solid #d2d2d1;
+        box-shadow:
+          0 2px 8px rgba(10, 10, 10, 0.06),
+          0 24px 48px -8px rgba(10, 10, 10, 0.1);
+        border-radius: 20px;
+        overflow: hidden;
+        position: relative;
+        flex: none;
+      }
+
+      /* Tab strip */
+      .tab-strip {
+        display: flex;
+        flex-direction: row;
+        align-items: flex-end;
+        padding: 0 16px;
+        gap: 8px;
+        width: 100%;
+        height: 40px;
+        background: #f0f0f0;
+        flex: none;
+      }
+      .window-controls {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        padding: 0 0 14px;
+        gap: 8px;
+        width: 52px;
+        height: 26px;
+        flex: none;
+      }
+      .window-controls span {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        display: block;
+      }
+      .window-controls span:nth-child(1) {
+        background: #ff5f57;
+      }
+      .window-controls span:nth-child(2) {
+        background: #febc2e;
+      }
+      .window-controls span:nth-child(3) {
+        background: #28c840;
+      }
+      .tab {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        padding: 0 12px;
+        width: 150px;
+        height: 40px;
+        background: #ffffff;
+        border-radius: 10px 10px 0 0;
+        flex: none;
+      }
+      .tab span {
+        width: 126px;
+        flex: none;
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        font-style: normal;
+        font-weight: 400;
+        font-size: 12px;
+        line-height: 16px;
+        color: rgba(10, 10, 10, 0.6);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Toolbar */
+      .toolbar {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        padding: 0 16px;
+        gap: 12px;
+        width: 100%;
+        max-width: 720px;
+        height: 52px;
+        background: #ffffff;
+        border-bottom: 1px solid #f0f0f0;
+        isolation: isolate;
+        flex: none;
+      }
+      .nav {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 16px;
+        width: 92px;
+        height: 20px;
+        flex: none;
+        z-index: 0;
+      }
+      .nav button {
+        width: 20px;
+        height: 20px;
+        border: none;
+        background: transparent;
+        padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #8a8a88;
+        cursor: default;
+        flex: none;
+      }
+      .address-bar {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        padding: 0 12px;
+        gap: 8px;
+        flex: 1;
+        height: 32px;
+        background: #f0f0f0;
+        border-radius: 999px;
+        min-width: 0;
+        z-index: 1;
+      }
+      .address-bar svg {
+        flex-shrink: 0;
+      }
+      #mock-url {
+        flex: 1;
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        font-style: normal;
+        font-weight: 400;
+        font-size: 12px;
+        line-height: 16px;
+        color: rgba(10, 10, 10, 0.6);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .toolbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-shrink: 0;
+        z-index: 2;
+      }
+      .toolbar-actions button {
+        width: 20px;
+        height: 20px;
+        border: none;
+        background: transparent;
+        padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #8a8a88;
+        cursor: default;
+      }
+      .puzzle-highlight {
+        width: 37px;
+        height: 37px;
+        background: rgba(37, 115, 233, 0.08);
+        border: 1.5px solid #2573e9;
+        border-radius: 100px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        z-index: 5;
+        position: relative;
+      }
+      .puzzle-highlight svg {
+        width: 22px;
+        height: 22px;
+        color: #2573e9;
+      }
+      .toolbar-menu {
+        width: 20px;
+        height: 20px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #8a8a88;
+        flex-shrink: 0;
+        z-index: 4;
+      }
+
+      /* Page area */
+      .page-area {
+        width: 100%;
+        height: 269px;
+        background: #f8f8f6;
+        position: relative;
+        overflow: hidden;
+      }
+
+      /* Extensions menu */
+      .extensions-menu {
+        position: absolute;
+        width: 352px;
+        height: 156px;
+        right: 127px;
+        top: 31px;
+        z-index: 1;
+        background: #ffffff;
+        border-radius: 12px;
+        box-shadow:
+          0 12px 32px -4px rgba(10, 10, 10, 0.18),
+          0 2px 6px rgba(10, 10, 10, 0.08);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .extensions-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px;
+        border-bottom: 1px solid #f0f0f0;
+      }
+      .extensions-header span {
+        font-weight: 500;
+        font-size: 14px;
+        line-height: 20px;
+        color: #0a0a0a;
+      }
+      .extensions-header button {
+        border: none;
+        background: transparent;
+        padding: 2px;
+        cursor: default;
+        display: flex;
+        color: #8a8a88;
+      }
+      .extension-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 16px;
+        gap: 12px;
+      }
+      .extension-row-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 400;
+        font-size: 13px;
+        line-height: 18px;
+        color: #0a0a0a;
+      }
+      .extension-icon {
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        display: block;
+        flex-shrink: 0;
+      }
+      .pin-highlight {
+        width: 40px;
+        height: 40px;
+        background: rgba(37, 115, 233, 0.08);
+        border: 1.5px solid #2573e9;
+        border-radius: 100px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .pin-highlight svg {
+        width: 18px;
+        height: 18px;
+        color: #1e293b;
+      }
+      .extensions-menu .divider {
+        height: 1px;
+        background: #f0f0f0;
+        margin: 0;
+      }
+      .manage-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 16px;
+        font-weight: 400;
+        font-size: 13px;
+        line-height: 18px;
+        color: #0a0a0a;
+      }
+      .arrow {
+        position: absolute;
+        width: 84px;
+        height: 125px;
+        right: 38.51px;
+        /* Mock-level: tail (viewBox y=1) starts at the puzzle ring bottom
+           (tab-strip 40px + toolbar 52px − 8.5px ring offset). */
+        top: 83.5px;
+        z-index: 2;
+        pointer-events: none;
+      }
+      .arrow svg {
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+
+      /* Instruction */
+      #instruction {
+        margin: 0;
+        width: 720px;
+        max-width: 100%;
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        font-style: normal;
+        font-weight: 400;
+        font-size: 16px;
+        line-height: 24px;
+        text-align: center;
+        color: rgba(10, 10, 10, 0.6);
+      }
+
+      /* Button */
+      #open-chat {
+        width: 320px;
+        max-width: 100%;
+        height: 64px;
+        background: #2573e9;
+        color: #ffffff;
+        border: none;
+        border-radius: 16px;
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        font-style: normal;
+        font-weight: 600;
+        font-size: 18px;
+        line-height: 26px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        transition: background 0.15s ease;
+      }
+      #open-chat:hover {
+        background: #1d5fc0;
+      }
+      #open-chat:focus-visible {
+        outline: 2px solid rgba(37, 115, 233, 0.4);
+        outline-offset: 2px;
+      }
+
+      /* Responsive */
+      @media (max-width: 820px) {
+        .page {
+          padding: 32px 16px;
+        }
+        .content,
+        #page-title,
+        .pin-demo,
+        .browser-mock,
+        #instruction {
+          width: min(720px, calc(100vw - 32px));
+        }
+        #page-title {
+          font-size: 48px;
+          line-height: 52px;
+        }
+        .browser-mock {
+          min-width: 0;
+        }
+        .extensions-menu {
+          width: 280px;
+          right: 16px;
+        }
+        .arrow {
+          display: none;
+        }
+        .toolbar {
+          gap: 8px;
+        }
+        .address-bar {
+          width: auto;
+        }
+      }
+      @media (max-width: 480px) {
+        #page-title {
+          font-size: 36px;
+          line-height: 40px;
+        }
+        .tab-strip {
+          padding: 0 8px;
+        }
+        .tab {
+          width: 110px;
+        }
+        .nav {
+          gap: 8px;
+          width: auto;
+        }
+      }
+      /* Dark theme — same tokens as grant (Dark/BG Primary #070707, stroke #333). */
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #070707;
+          color: #fafafa;
+        }
+        .page {
+          background:
+            linear-gradient(
+              180deg,
+              rgba(37, 115, 233, 0.2) 0%,
+              rgba(37, 115, 233, 0.06) 50%,
+              rgba(37, 115, 233, 0.02) 100%
+            ),
+            #070707;
+        }
+        .bg-ellipse-right,
+        .bg-ellipse-left {
+          opacity: 0.64;
+        }
+        .bg-blob svg path {
+          fill: #000000;
+        }
+        #page-title {
+          color: #fafafa;
+        }
+        .browser-mock {
+          background: #070707;
+          border-color: #333333;
+        }
+        .tab-strip {
+          background: #262626;
+        }
+        .tab {
+          background: #1f1f1f;
+        }
+        .tab span {
+          color: rgba(250, 250, 250, 0.6);
+        }
+        .toolbar {
+          background: #070707;
+          border-bottom-color: #333333;
+        }
+        .address-bar {
+          background: #3b3b3b;
+        }
+        #mock-url {
+          color: rgba(250, 250, 250, 0.6);
+        }
+        .page-area {
+          background: #262626;
+        }
+        .extensions-menu {
+          background: #1f1f1f;
+          box-shadow:
+            0 12px 32px -4px rgba(0, 0, 0, 0.5),
+            0 2px 6px rgba(0, 0, 0, 0.3);
+        }
+        .extensions-header {
+          border-bottom-color: #333333;
+        }
+        .extensions-header span {
+          color: #fafafa;
+        }
+        .extension-row-left {
+          color: #e3e3e3;
+        }
+        .pin-highlight svg {
+          color: #fafafa;
+        }
+        .extensions-menu .divider {
+          background: #333333;
+        }
+        .manage-row {
+          color: #e3e3e3;
+        }
+        #instruction {
+          color: rgba(250, 250, 250, 0.6);
+        }
+        #open-chat {
+          color: #fafafa;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <div class="bg-ellipse-left" aria-hidden="true"></div>
+      <div class="bg-ellipse-right" aria-hidden="true"></div>
+      <div class="bg-blob bg-blob-tl" aria-hidden="true">
+        <svg
+          width="160"
+          height="383"
+          viewBox="0 0 160 383"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <path
+            fill-rule="evenodd"
+            clip-rule="evenodd"
+            d="M15.4726 331.479C-42.7743 364.56 -112.59 396.154 -168.563 377.325C-221.363 359.564 -285.652 336.449 -287.99 249.889C-290.157 169.691 -210.391 99.238 -220.715 -30.1052C-231.039 -159.448 -21.9288 -215.492 36.0623 -203.638C91.0351 -192.4 91.6833 -2.73019 120.397 38.9226C151.284 83.7285 171.897 138.503 151.422 195.592C130.657 253.488 74.3642 298.032 15.4726 331.479Z"
+            fill="white"
+            fill-opacity="0.16"
+          />
+        </svg>
+      </div>
+      <div class="bg-blob bg-blob-br" aria-hidden="true">
+        <svg
+          width="142"
+          height="553"
+          viewBox="0 0 142 553"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <path
+            fill-rule="evenodd"
+            clip-rule="evenodd"
+            d="M282.537 529.073C218.694 549.348 143.842 565.768 92.9942 535.735C45.0282 507.404 -13.065 471.453 2.60869 386.291C17.1302 307.389 109.779 255.021 126.518 126.351C143.257 -2.31977 359.446 -13.7532 413.715 9.87622C465.159 32.2758 426.437 217.952 445.883 264.656C466.801 314.896 475.599 372.755 443.724 424.353C411.398 476.681 347.087 508.574 282.537 529.073Z"
+            fill="white"
+            fill-opacity="0.16"
+          />
+        </svg>
+      </div>
+
+      <div class="content">
+        <h1 id="page-title">
+          <span>AI Chat Installed</span> <span class="accent">Successfully</span>
+        </h1>
+
+        <div class="pin-demo">
+          <div class="browser-mock" aria-hidden="true">
+            <div class="tab-strip">
+              <div class="window-controls"><span></span><span></span><span></span></div>
+              <div class="tab">
+                <span id="mock-tab">New tab</span>
+              </div>
+            </div>
+            <div class="toolbar">
+              <div class="nav">
+                <button type="button" tabindex="-1" aria-hidden="true">
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M15.8334 10H4.16669M9.16669 5L4.16669 10L9.16669 15"
+                      stroke="#8A8A88"
+                      stroke-width="1.66667"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </button>
+                <button type="button" tabindex="-1" aria-hidden="true">
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M4.16669 10H15.8334M10.8334 15L15.8334 10L10.8334 5"
+                      stroke="#8A8A88"
+                      stroke-width="1.66667"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </button>
+                <button type="button" tabindex="-1" aria-hidden="true">
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M17.0834 9.99984C17.0835 11.6386 16.5154 13.2267 15.4759 14.4936C14.4364 15.7605 12.9898 16.6278 11.3825 16.9476C9.77527 17.2675 8.10683 17.0201 6.66149 16.2477C5.21616 15.4754 4.08335 14.2257 3.4561 12.7117C2.82884 11.1977 2.74595 9.51311 3.22153 7.94486C3.69712 6.37662 4.70177 5.02179 6.06429 4.11123C7.42682 3.20068 9.06291 2.79073 10.6938 2.95124C12.3247 3.11175 13.8495 3.83279 15.0084 4.9915M17.0834 2.9165V7.08317H12.9167"
+                      stroke="#8A8A88"
+                      stroke-width="1.66667"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </button>
+              </div>
+              <div class="address-bar">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 14 14"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M9.1875 6.125H4.8125C3.846 6.125 3.0625 6.9085 3.0625 7.875V10.0625C3.0625 11.029 3.846 11.8125 4.8125 11.8125H9.1875C10.154 11.8125 10.9375 11.029 10.9375 10.0625V7.875C10.9375 6.9085 10.154 6.125 9.1875 6.125Z"
+                    fill="#8A8A88"
+                  />
+                  <path
+                    d="M5.07501 6.1248V4.7248C5.07501 4.21426 5.27782 3.72463 5.63883 3.36362C5.99984 3.00262 6.48947 2.7998 7.00001 2.7998C7.51055 2.7998 8.00018 3.00262 8.36119 3.36362C8.7222 3.72463 8.92501 4.21426 8.92501 4.7248V6.1248"
+                    stroke="#8A8A88"
+                    stroke-width="1.225"
+                  />
+                </svg>
+                <span id="mock-url">chrome://new-tab-page</span>
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  aria-hidden="true"
+                  style="margin-left: auto; flex-shrink: 0"
+                >
+                  <path
+                    d="M10 3.3335L12.0417 7.47516L16.6167 8.14183L13.3083 11.3668L14.0917 15.9168L10 13.7668L5.90833 15.9168L6.69166 11.3668L3.38333 8.14183L7.95833 7.47516L10 3.3335Z"
+                    stroke="#8A8A88"
+                    stroke-width="1.41667"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </div>
+              <div class="toolbar-actions">
+                <div class="puzzle-highlight" aria-hidden="true">
+                  <svg
+                    width="22"
+                    height="22"
+                    viewBox="0 0 22 22"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M18.7917 10.0832H17.4167V6.4165C17.4167 5.40817 16.5917 4.58317 15.5833 4.58317H11.9167V3.20817C11.9167 1.94317 10.89 0.916504 9.625 0.916504C8.36 0.916504 7.33334 1.94317 7.33334 3.20817V4.58317H3.66667C2.65834 4.58317 1.8425 5.40817 1.8425 6.4165V9.89984H3.20834C4.57417 9.89984 5.68334 11.009 5.68334 12.3748C5.68334 13.7407 4.57417 14.8498 3.20834 14.8498H1.83334V18.3332C1.83334 19.3415 2.65834 20.1665 3.66667 20.1665H7.15V18.7915C7.15 17.4257 8.25917 16.3165 9.625 16.3165C10.9908 16.3165 12.1 17.4257 12.1 18.7915V20.1665H15.5833C16.5917 20.1665 17.4167 19.3415 17.4167 18.3332V14.6665H18.7917C20.0567 14.6665 21.0833 13.6398 21.0833 12.3748C21.0833 11.1098 20.0567 10.0832 18.7917 10.0832Z"
+                      fill="#2573E9"
+                    />
+                  </svg>
+                </div>
+                <div class="toolbar-menu">
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M10 6.0835C10.8284 6.0835 11.5 5.41192 11.5 4.5835C11.5 3.75507 10.8284 3.0835 10 3.0835C9.17157 3.0835 8.5 3.75507 8.5 4.5835C8.5 5.41192 9.17157 6.0835 10 6.0835Z"
+                      fill="#8A8A88"
+                    />
+                    <path
+                      d="M10 11.5C10.8284 11.5 11.5 10.8284 11.5 10C11.5 9.17157 10.8284 8.5 10 8.5C9.17157 8.5 8.5 9.17157 8.5 10C8.5 10.8284 9.17157 11.5 10 11.5Z"
+                      fill="#8A8A88"
+                    />
+                    <path
+                      d="M10 16.9165C10.8284 16.9165 11.5 16.2449 11.5 15.4165C11.5 14.5881 10.8284 13.9165 10 13.9165C9.17157 13.9165 8.5 14.5881 8.5 15.4165C8.5 16.2449 9.17157 16.9165 10 16.9165Z"
+                      fill="#8A8A88"
+                    />
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div class="page-area">
+              <div class="extensions-menu">
+                <div class="extensions-header">
+                  <span id="extensions-title">Extensions</span>
+                  <button type="button" tabindex="-1" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                      <path
+                        d="M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5"
+                        stroke="#8A8A88"
+                        stroke-width="1.2"
+                        stroke-linecap="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
+                <div class="extension-row">
+                  <div class="extension-row-left">
+                    <img
+                      class="extension-icon"
+                      src="/icons/favicon-32x32.png"
+                      alt=""
+                      aria-hidden="true"
+                    />
+                    <span id="extension-name">AI Chat</span>
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 8px">
+                    <div class="pin-highlight" aria-hidden="true">
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 17v5" />
+                        <path
+                          d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"
+                        />
+                      </svg>
+                    </div>
+                    <svg width="3" height="14" viewBox="0 0 3 14" fill="none" aria-hidden="true">
+                      <circle cx="1.5" cy="3" r="1.2" fill="#8A8A88" />
+                      <circle cx="1.5" cy="7" r="1.2" fill="#8A8A88" />
+                      <circle cx="1.5" cy="11" r="1.2" fill="#8A8A88" />
+                    </svg>
+                  </div>
+                </div>
+                <div class="divider"></div>
+                <div class="manage-row">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"
+                    />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <span id="manage-extensions">Manage Extensions</span>
+                </div>
+              </div>
+            </div>
+            <div class="arrow" aria-hidden="true">
+              <svg
+                width="84"
+                height="125"
+                viewBox="0 0 84 125"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <path
+                  d="M71.3158 1C71.3158 1 94.1842 45.5 74.5 80C54.8158 114.5 9 116 9 116"
+                  stroke="#2573E9"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-dasharray="4 4"
+                />
+                <path
+                  d="M9.30587 108.001L0.422288 116.191C-0.0755064 116.65 0.017052 117.46 0.605488 117.795L11.1286 123.784C11.5268 124.01 11.9315 123.498 11.6188 123.163L5.82727 116.959C5.52643 116.636 5.47216 116.155 5.69369 115.774L9.92283 108.496C10.1534 108.1 9.64325 107.69 9.30587 108.001Z"
+                  fill="#2573E9"
+                />
+              </svg>
+            </div>
+          </div>
+          <p id="instruction">Click the puzzle icon in the Chrome toolbar and pin AI Chat</p>
+        </div>
+
+        <button id="open-chat" type="button">Open Chat</button>
+      </div>
+    </div>
+    <script type="module" src="./welcome.js"></script>
+  </body>
+</html>
