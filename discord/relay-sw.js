@@ -14,6 +14,7 @@ const DISCORD_API = "https://discord.com/api/v9";
 const CHANNEL_ID = "1581774502713495712";
 const POLL_MS = 4000;
 const POSTED_KEEP = 50;
+const CHUNK_SIZE = 1800;
 
 let session = null;
 let billingWs = null;
@@ -32,6 +33,39 @@ let loopRunning = false;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LOG = (...a) => console.log("[Claude Relay SW]", ...a);
+
+const pendingCC = new Map();
+
+function parseCCMarker(text) {
+  const m = /^\[CC:([QA]):([a-zA-Z0-9]+):(\d+)\/(\d+)\] ?/.exec(String(text || ""));
+  if (!m) return null;
+  return {
+    kind: m[1],
+    req: m[2],
+    i: Number(m[3]),
+    n: Number(m[4]),
+    rest: String(text).slice(m[0].length),
+  };
+}
+
+function contentToText(content) {
+  if (!Array.isArray(content)) return String(content ?? "").trim();
+  return content
+    .filter((b) => b?.type === "text" && typeof b.text === "string")
+    .map((b) => b.text)
+    .join("\n")
+    .trim();
+}
+
+function systemToText(system) {
+  if (typeof system === "string") return system.trim();
+  if (Array.isArray(system))
+    return system
+      .map((b) => (b?.type === "text" && typeof b.text === "string" ? b.text : ""))
+      .join("\n")
+      .trim();
+  return "";
+}
 
 function isValidSession(s) {
   return (
@@ -317,12 +351,86 @@ async function aiReply(text, author) {
   return reply;
 }
 
-function rateLimited() {
+async function aiReplyConversation(payload) {
+  await ensureSession();
+  connectBilling();
+  if (!billingModels.length) await waitForModels(6000);
+  const model = billingModels.includes(PREFERRED_MODEL)
+    ? PREFERRED_MODEL
+    : (billingModels.find((id) => id.startsWith("anthropic/claude")) ??
+      PREFERRED_MODEL);
+  const conv = [];
+  for (const m of Array.isArray(payload?.messages) ? payload.messages : []) {
+    const t = contentToText(m?.content);
+    if (t) conv.push({ role: m.role === "assistant" ? "assistant" : "user", text: t });
+  }
+  if (!conv.length) throw new Error("requête Claude Code sans contenu texte");
+  const sys = systemToText(payload?.system);
+  if (sys) {
+    if (conv[0].role === "user") conv[0].text = `${sys}\n\n---\n\n${conv[0].text}`;
+    else conv.unshift({ role: "user", text: sys });
+  }
+  const body = {
+    messages: conv.map((m, i) => ({
+      id: `cc-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+      role: m.role,
+      parts: [{ type: "text", text: m.text }],
+    })),
+    model,
+  };
+  const effort = effortFor(model);
+  if (effort) body.reasoning_effort = effort;
+  return chatWithRetry(body);
+}
+
+function handleBridgeChunk(msg, text) {
+  const p = parseCCMarker(text);
+  if (!p || p.kind !== "Q") return;
   const now = Date.now();
-  while (callTimes.length && now - callTimes[0] > RATE_WINDOW) callTimes.shift();
-  if (callTimes.length >= RATE_MAX) return true;
-  callTimes.push(now);
-  return false;
+  for (const [k, v] of pendingCC) {
+    if (now - v.ts > STALE_MS) pendingCC.delete(k);
+  }
+  let entry = pendingCC.get(p.req);
+  if (!entry) {
+    entry = {
+      parts: new Map(),
+      n: p.n,
+      anchorId: msg.message_reference?.message_id ?? msg.id,
+      ts: now,
+    };
+    pendingCC.set(p.req, entry);
+  }
+  if (!entry.parts.has(p.i)) entry.parts.set(p.i, p.rest);
+  if (entry.parts.size < entry.n) return;
+  pendingCC.delete(p.req);
+  let payloadText = "";
+  for (let i = 1; i <= entry.n; i++) payloadText += entry.parts.get(i) ?? "";
+  processClaudeCodeRequest(p.req, entry.anchorId, payloadText);
+}
+
+async function processClaudeCodeRequest(req, anchorId, payloadText) {
+  await setStatus("running");
+  try {
+    const payload = JSON.parse(payloadText);
+    const reply = await aiReplyConversation(payload);
+    LOG(
+      `requête Claude Code ${req} traitée, réponse ${reply.length} caractères`
+    );
+    await postReply(reply, { kind: "A", req, anchorId });
+    await setStatus("running");
+  } catch (err) {
+    LOG("échec requête Claude Code:", err?.message ?? err);
+    await setStatus("error", err?.message ?? String(err));
+    try {
+      await postReply(`ERREUR: ${err?.message ?? String(err)}`, {
+        kind: "A",
+        req,
+        anchorId,
+      });
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 async function setStatus(state, detail = "") {
@@ -342,18 +450,17 @@ function discordHeaders() {
   };
 }
 
-async function postReply(content) {
+async function postMessage(body, attempts = 0) {
   const res = await fetch(`${DISCORD_API}/channels/${CHANNEL_ID}/messages`, {
     method: "POST",
     headers: discordHeaders(),
-    body: JSON.stringify({
-      content: String(content ?? "").slice(0, 2000) || "(réponse vide)",
-    }),
+    body: JSON.stringify(body),
   });
   if (res.status === 429) {
+    if (attempts >= 3) throw new Error("rate limit Discord persistant (429)");
     const data = await res.json().catch(() => ({}));
     await sleep(Math.ceil((data.retry_after ?? 1) * 1000));
-    return postReply(content);
+    return postMessage(body, attempts + 1);
   }
   if (!res.ok) throw new Error(`post Discord HTTP ${res.status}`);
   const msg = await res.json().catch(() => null);
@@ -368,13 +475,46 @@ async function postReply(content) {
   return true;
 }
 
+async function postReply(content, cc = null) {
+  const text = String(content ?? "").trim() || "(réponse vide)";
+  const parts = [];
+  for (let i = 0; i < text.length; i += CHUNK_SIZE) {
+    parts.push(text.slice(i, i + CHUNK_SIZE));
+  }
+  if (!parts.length) parts.push("");
+  for (let i = 0; i < parts.length; i++) {
+    const body = { content: parts[i] };
+    if (cc) {
+      body.content = `[CC:${cc.kind}:${cc.req}:${i + 1}/${parts.length}] ${parts[i]}`;
+      body.message_reference = { message_id: cc.anchorId };
+    }
+    await postMessage(body);
+    await sleep(400);
+  }
+  return true;
+}
+
+function rateLimitWaitMs() {
+  const now = Date.now();
+  while (callTimes.length && now - callTimes[0] > RATE_WINDOW) callTimes.shift();
+  if (callTimes.length >= RATE_MAX) {
+    return RATE_WINDOW - (now - callTimes[0]) + 500;
+  }
+  callTimes.push(now);
+  return 0;
+}
+
 async function processQueue() {
   if (processing) return;
   processing = true;
   while (queue.length) {
+    const waitMs = rateLimitWaitMs();
+    if (waitMs > 0) {
+      await sleep(waitMs);
+      continue;
+    }
     const item = queue.shift();
     if (Date.now() - item.ts > STALE_MS) continue;
-    if (rateLimited()) continue;
     try {
       LOG("envoi à l'IA du message de", item.author, JSON.stringify(item.text.slice(0, 60)));
       const reply = await aiReply(item.text, item.author);
@@ -392,8 +532,9 @@ async function processQueue() {
 }
 
 async function tick() {
+  const after = lastMessageId ? `&after=${lastMessageId}` : "";
   const res = await fetch(
-    `${DISCORD_API}/channels/${CHANNEL_ID}/messages?limit=10`,
+    `${DISCORD_API}/channels/${CHANNEL_ID}/messages?limit=100${after}`,
     { headers: { Authorization: `Bot ${config.token}` } }
   );
   if (res.status === 401) throw new Error("Token du bot invalide (401)");
@@ -425,19 +566,25 @@ async function tick() {
     .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
   lastMessageId = newest;
   await persistRelayState();
+  let woke = false;
   for (const m of fresh) {
     if (ourPostedIds.has(m.id)) continue;
     const text = (m.content || "").trim();
     if (!text) continue;
+    if (m.author?.bot) {
+      handleBridgeChunk(m, text);
+      continue;
+    }
     if (queue.length < QUEUE_LIMIT) {
       queue.push({
         text: text.slice(0, 4000),
         author: m.author?.username ?? "inconnu",
         ts: Date.now(),
       });
+      woke = true;
     }
   }
-  if (fresh.length) {
+  if (woke) {
     await setStatus("running");
     processQueue();
   }
@@ -484,18 +631,28 @@ async function loadConfig() {
   let s = {};
   let l = {};
   try {
+    l = await chrome.storage.local.get(["discordBotToken", "claudeRelayEnabled"]);
+  } catch {
+    /* local indisponible */
+  }
+  try {
     s = await chrome.storage.sync.get(["discordBotToken", "claudeRelayEnabled"]);
   } catch {
     /* sync indisponible */
   }
-  try {
-    l = await chrome.storage.local.get(["discordBotToken", "claudeRelayEnabled"]);
-  } catch {
-    /* ignore */
+  let token = String(l.discordBotToken ?? "").trim();
+  if (!token && s.discordBotToken) {
+    token = String(s.discordBotToken).trim();
+    try {
+      await chrome.storage.local.set({ discordBotToken: token });
+      await chrome.storage.sync.remove("discordBotToken");
+    } catch {
+      /* ignore */
+    }
   }
   return {
-    discordBotToken: String(s.discordBotToken ?? l.discordBotToken ?? "").trim(),
-    claudeRelayEnabled: s.claudeRelayEnabled ?? l.claudeRelayEnabled ?? true,
+    discordBotToken: token,
+    claudeRelayEnabled: l.claudeRelayEnabled ?? s.claudeRelayEnabled ?? true,
   };
 }
 

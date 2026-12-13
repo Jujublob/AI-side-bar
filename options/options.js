@@ -16,16 +16,26 @@ function localGet() {
 }
 
 Promise.all([syncGet(), localGet()]).then(([s, l]) => {
-  const token = s.discordBotToken ?? l.discordBotToken;
+  const token = l.discordBotToken ?? s.discordBotToken;
   if (token) tokenEl.value = token;
   enabledEl.checked = (s.claudeRelayEnabled ?? l.claudeRelayEnabled) !== false;
 });
 
 function persist(values) {
-  return Promise.all([
-    chrome.storage.local.set(values),
-    chrome.storage.sync.set(values).catch(() => {}),
-  ]);
+  const ops = [];
+  if ("discordBotToken" in values) {
+    ops.push(chrome.storage.local.set({ discordBotToken: values.discordBotToken }));
+    ops.push(chrome.storage.sync.remove("discordBotToken").catch(() => {}));
+  }
+  if ("claudeRelayEnabled" in values) {
+    ops.push(chrome.storage.local.set({ claudeRelayEnabled: values.claudeRelayEnabled }));
+    ops.push(
+      chrome.storage.sync
+        .set({ claudeRelayEnabled: values.claudeRelayEnabled })
+        .catch(() => {})
+    );
+  }
+  return Promise.all(ops);
 }
 
 saveBtn.addEventListener("click", () => {
