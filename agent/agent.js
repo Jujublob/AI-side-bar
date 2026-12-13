@@ -388,18 +388,6 @@ async function waitForTabComplete(tabId) {
   await new Promise((r) => setTimeout(r, 800));
 }
 
-async function ensureHostPermission() {
-  const granted = await chrome.permissions.contains({
-    origins: ["<all_urls>"],
-  });
-  if (granted) return true;
-  try {
-    return await chrome.permissions.request({ origins: ["<all_urls>"] });
-  } catch {
-    return false;
-  }
-}
-
 function claudeCollect(maxEls, textLimit) {
   function visible(el) {
     const r = el.getBoundingClientRect();
@@ -726,9 +714,6 @@ async function runAgent(goal) {
     setStatus("Vérification de la session…", "busy");
     await ensureSession();
     if (!modelEl.value.trim()) await initModels();
-    setStatus("Demande d'accès aux onglets…", "busy");
-    const granted = await ensureHostPermission();
-    if (!granted) throw new Error("Accès aux pages refusé : l'agent ne peut pas agir.");
     targetTabId = await getTargetTab();
     if (targetTabId == null) throw new Error("Aucun onglet actif trouvé.");
 
@@ -740,7 +725,10 @@ async function runAgent(goal) {
         await waitForTabComplete(targetTabId);
         state = await snapshotPage(targetTabId);
       }
-      if (!state) throw new Error("Impossible de lire l'onglet (page protégée ?).");
+      if (!state)
+        throw new Error(
+          "Impossible de lire cet onglet (pages chrome://, Chrome Web Store et autres pages internes non scriptables). Ouvre un site web normal et relance."
+        );
 
       const isStep = apiMessages.length > 1;
       const obsParts = [
