@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Claude",
-  "version": "1.53.4",
+  "version": "1.53.5",
   "default_locale": "en",
   "description": "Claude in Chrome — powered by AI Sidebar",
   "icons": {

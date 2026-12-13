@@ -1,24 +1,18 @@
-const AGENT_PANEL_PATH = "agent/agent.html";
-const CHAT_PANEL_PATH = "src/apps/sidepanel/index.html";
+const GOTO_AGENT_MSG = "claude-agent:goto-agent";
 
-async function windowIdFor(tabId) {
-  if (tabId != null) {
-    try {
-      return (await chrome.tabs.get(tabId)).windowId;
-    } catch {
-      /* tab gone, fall through */
+async function openAgentPanel(tab) {
+  const windowId = tab?.windowId;
+  try {
+    if (windowId != null) {
+      await chrome.sidePanel.open({ windowId });
+    } else {
+      const win = await chrome.windows.getCurrent();
+      await chrome.sidePanel.open({ windowId: win.id });
     }
+  } catch {
+    /* panel already open or gesture rejected */
   }
-  return (await chrome.windows.getCurrent()).id;
-}
-
-async function openPanel(path, tabId) {
-  await chrome.sidePanel.setOptions({ path });
-  await chrome.sidePanel.open({ windowId: await windowIdFor(tabId) });
-}
-
-async function openAgentPanel(tabId) {
-  await openPanel(AGENT_PANEL_PATH, tabId);
+  chrome.runtime.sendMessage({ type: GOTO_AGENT_MSG }).catch(() => {});
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -29,34 +23,18 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
-setTimeout(() => {
-  chrome.sidePanel
-    .setPanelBehavior({ openPanelOnActionClick: false })
-    .catch(() => {});
-}, 0);
-
 chrome.action.onClicked.addListener(async (tab) => {
-  await openAgentPanel(tab?.id);
+  await openAgentPanel(tab);
 });
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
   if (command === "open-agent-panel") {
-    await openAgentPanel(tab?.id);
+    await openAgentPanel(tab);
   }
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === "claude-agent-open") {
-    await openAgentPanel(tab?.id);
+    await openAgentPanel(tab);
   }
-});
-
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg?.type === "claude-agent:switch-panel") {
-    openPanel(CHAT_PANEL_PATH, sender.tab?.id)
-      .then(() => sendResponse({ ok: true }))
-      .catch((err) => sendResponse({ ok: false, error: String(err) }));
-    return true;
-  }
-  return false;
 });
