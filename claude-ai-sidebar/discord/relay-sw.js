@@ -480,24 +480,50 @@ function applyConfig(v) {
   ensureLoop();
 }
 
-chrome.storage.local
-  .get(["discordBotToken", "claudeRelayEnabled"])
-  .then(applyConfig)
-  .catch(() => {});
+async function loadConfig() {
+  let s = {};
+  let l = {};
+  try {
+    s = await chrome.storage.sync.get(["discordBotToken", "claudeRelayEnabled"]);
+  } catch {
+    /* sync indisponible */
+  }
+  try {
+    l = await chrome.storage.local.get(["discordBotToken", "claudeRelayEnabled"]);
+  } catch {
+    /* ignore */
+  }
+  return {
+    discordBotToken: String(s.discordBotToken ?? l.discordBotToken ?? "").trim(),
+    claudeRelayEnabled: s.claudeRelayEnabled ?? l.claudeRelayEnabled ?? true,
+  };
+}
+
+loadConfig().then(applyConfig).catch(() => {});
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local") return;
+  if (area !== "local" && area !== "sync") return;
   if (changes.discordBotToken || changes.claudeRelayEnabled) {
-    chrome.storage.local
-      .get(["discordBotToken", "claudeRelayEnabled"])
-      .then(applyConfig)
-      .catch(() => {});
+    loadConfig().then(applyConfig).catch(() => {});
   }
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  chrome.storage.local
-    .get(["discordBotToken", "claudeRelayEnabled"])
-    .then(applyConfig)
-    .catch(() => {});
+  loadConfig().then(applyConfig).catch(() => {});
+});
+
+const KEEPALIVE_ALARM = "relay-keepalive";
+
+chrome.runtime.onInstalled.addListener(() => {
+  try {
+    chrome.alarms.create(KEEPALIVE_ALARM, { delayInMinutes: 0.5, periodInMinutes: 0.5 });
+  } catch {
+    /* ignore */
+  }
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === KEEPALIVE_ALARM) {
+    loadConfig().then(applyConfig).catch(() => {});
+  }
 });

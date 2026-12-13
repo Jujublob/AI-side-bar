@@ -38,7 +38,7 @@ L'extension fusionnée inclut un **mode agent** : les IA d'AI Sidebar peuvent ma
 - **Vision par screenshot** (v1.53.0) : chaque observation est accompagnée d'une capture PNG de l'onglet visible (case « Screenshot à chaque étape », désactivable), réutilisant le mécanisme natif d'AI Sidebar (`page-capture:request` → `chrome.tabs.captureVisibleTab`). L'image part au modèle au format natif d'AI Sidebar (part `{type:"file", mediaType, url:"data:image/png;base64,…"}`) ; le modèle peut aussi la demander via l'action `{"action":"screenshot"}`.
 - **Implémentation (v1.55.0)** : `agent/page-agent.js` (script injecté dans la page du panneau : hook sur le `fetch` du chat → injection protocole + snapshot + screenshot, lecture SSE de la réponse, exécution des actions via `chrome.scripting`, auto-continuation via le composer) ; `agent/sw-agent.js` (bridge minimal, importé en fin de `assets/main.ts-CJ-L997r.js`).
 
-### Relais Discord — salon « termux » (v1.57.0)
+### Relais Discord — salon « termux » (v1.57.1)
 
 L'extension fait le pont entre le salon `terminal salon / termux` (canal `1581774502713495712`) et l'IA, **entièrement en arrière-plan via l'API Discord REST avec le token de ton bot** — plus aucun onglet Discord nécessaire, plus aucun content script :
 
@@ -48,7 +48,7 @@ L'extension fait le pont entre le salon `terminal salon / termux` (canal `158177
 - **Fonctionne en arrière-plan** : le service worker interroge Discord directement, tu navigues normalement sans ouvrir l'extension ni Discord.
 - **Statut** : visible en direct sur la page Options (running / off / no_token / error, avec le détail : token invalide 401, permissions 403, rate limit 429…).
 - Protection anti-boucle (les messages postés par le bot ne sont pas re-traités) et limitation de débit (max 30 appels IA / 10 min, file d'attente max 20 messages).
-- **Sécurité** : le token n'est stocké que dans le stockage local de l'extension (`chrome.storage.local`), il n'est jamais envoyé au chat ni publié.
+- **Sécurité** : le token n'est stocké que dans le stockage local de l'extension (`chrome.storage.local` **et** `chrome.storage.sync`, comme les conversations), il n'est jamais envoyé au chat ni publié.
 - Implémentation : `discord/relay-sw.js` (polling REST + session + WebSocket billing + appel chat + file d'attente, importé dans le service worker) et `options/options.{html,js}` (page d'options).
 
 ### Limites connues
