@@ -1,0 +1,345 @@
+const AUTH_BASE = "https://auth.aisidebar.pro";
+const CHAT_BASE = "https://chat.aisidebar.pro";
+const API_PATH = "/api/v1";
+const SESSION_KEY = "@aichatpro/session";
+const WS_BASE = "wss://billing.aisidebar.pro";
+const PREFERRED_MODEL = "anthropic/claude-sonnet-5.5";
+const HISTORY_LIMIT = 24;
+const QUEUE_LIMIT = 20;
+const STALE_MS = 10 * 60 * 1000;
+const RATE_MAX = 30;
+const RATE_WINDOW = 10 * 60 * 1000;
+
+let session = null;
+let billingWs = null;
+let billingModels = [];
+let billingReconnectTimer = null;
+let modelsWaiters = [];
+let relayTabId = null;
+let history = [];
+const queue = [];
+let processing = false;
+const callTimes = [];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function isValidSession(s) {
+  return (
+    s &&
+    typeof s === "object" &&
+    typeof s.access_token === "string" &&
+    typeof s.refresh_token === "string" &&
+    typeof s.user_id === "string" &&
+    typeof s.expires_at === "number"
+  );
+}
+
+function isExpired(s) {
+  return s.expires_at <= Math.floor(Date.now() / 1000);
+}
+
+async function loadSession() {
+  const stored = await chrome.storage.sync.get(SESSION_KEY);
+  return stored[SESSION_KEY] ?? null;
+}
+
+async function saveSession(s) {
+  await chrome.storage.sync.set({ [SESSION_KEY]: s });
+}
+
+async function fetchJson(url, body) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${url} -> ${res.status}`);
+  return res.json();
+}
+
+async function ensureSession() {
+  let s = await loadSession();
+  if (isValidSession(s) && !isExpired(s)) {
+    session = s;
+    return s;
+  }
+  if (isValidSession(s) && s.refresh_token) {
+    try {
+      s = await fetchJson(`${AUTH_BASE}${API_PATH}/auth/refresh`, {
+        refresh_token: s.refresh_token,
+      });
+      if (isValidSession(s)) {
+        await saveSession(s);
+        session = s;
+        return s;
+      }
+    } catch {
+      /* fall through to anonymous session */
+    }
+  }
+  s = await fetchJson(`${AUTH_BASE}${API_PATH}/auth/anon`, {});
+  if (!isValidSession(s)) throw new Error("Session anonyme invalide");
+  await saveSession(s);
+  session = s;
+  return s;
+}
+
+function authHeaders() {
+  return {
+    Authorization: `Bearer ${session.access_token}`,
+    "x-app-user-id": session.user_id,
+    "x-extension-id": chrome.runtime.id,
+    "Content-Type": "application/json",
+  };
+}
+
+function effortFor(modelId) {
+  const info = modelEfforts.get(modelId);
+  if (!info) return null;
+  const free = info.free ?? [];
+  if (free.includes("high")) return "high";
+  if (free.length) return free[free.length - 1];
+  if (info.mandatory)
+    return (info.supported ?? []).includes("low") ? "low" : null;
+  return null;
+}
+
+function handleModelsUpdate(data) {
+  const providers = data.llm_models_external?.providers ?? [];
+  for (const p of providers) {
+    for (const m of p.models ?? []) {
+      modelEfforts.set(m.id, {
+        free: m.reasoning_policy?.free_efforts ?? null,
+        supported: m.reasoning?.supported_efforts ?? null,
+        mandatory: !!m.reasoning?.mandatory,
+      });
+    }
+  }
+  billingModels = providers.flatMap((p) => (p.models ?? []).map((m) => m.id));
+  const waiters = modelsWaiters;
+  modelsWaiters = [];
+  for (const w of waiters) w();
+}
+
+function connectBilling() {
+  if (billingWs) return;
+  ensureSession()
+    .then((s) => {
+      if (billingWs) return;
+      let ws;
+      try {
+        ws = new WebSocket(`${WS_BASE}/api/v1/ws?token=${s.access_token}`);
+      } catch {
+        scheduleBillingReconnect();
+        return;
+      }
+      billingWs = ws;
+      ws.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          if (data.type === "models_update") handleModelsUpdate(data);
+        } catch {
+          /* ignore malformed events */
+        }
+      };
+      ws.onclose = () => {
+        if (billingWs === ws) billingWs = null;
+        scheduleBillingReconnect();
+      };
+      ws.onerror = () => {
+        try {
+          ws.close();
+        } catch {
+          /* ignore */
+        }
+      };
+    })
+    .catch(() => scheduleBillingReconnect());
+}
+
+function closeBilling() {
+  if (billingWs) {
+    try {
+      billingWs.close();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function scheduleBillingReconnect() {
+  if (billingReconnectTimer) return;
+  billingReconnectTimer = setTimeout(() => {
+    billingReconnectTimer = null;
+    connectBilling();
+  }, 3000);
+}
+
+function waitForModels(timeoutMs = 8000) {
+  if (billingModels.length) return Promise.resolve(billingModels);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      modelsWaiters = modelsWaiters.filter((w) => w !== wrapped);
+      resolve([]);
+    }, timeoutMs);
+    const wrapped = () => {
+      clearTimeout(timer);
+      resolve(billingModels);
+    };
+    modelsWaiters.push(wrapped);
+  });
+}
+
+async function persistHistory() {
+  try {
+    await chrome.storage.session.set({ relayHistory: history.slice(-HISTORY_LIMIT) });
+  } catch {
+    /* session storage unavailable */
+  }
+}
+
+chrome.storage.session
+  .get("relayHistory")
+  .then((v) => {
+    if (Array.isArray(v?.relayHistory)) history = v.relayHistory;
+  })
+  .catch(() => {});
+
+async function chatOnce(body) {
+  const res = await fetch(`${CHAT_BASE}${API_PATH}/chat`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    const err = new Error(`HTTP ${res.status} — ${detail.slice(0, 200)}`);
+    err.status = res.status;
+    throw err;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let out = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      let ev = null;
+      try {
+        ev = JSON.parse(payload);
+      } catch {
+        continue;
+      }
+      if (ev.type === "text-delta") out += ev.delta ?? ev.textDelta ?? "";
+      else if (ev.type === "error")
+        throw new Error(ev.errorText || "erreur API chat");
+    }
+  }
+  return out.trim();
+}
+
+async function chatWithRetry(body) {
+  try {
+    return await chatOnce(body);
+  } catch (err) {
+    if (err.status === 401 || err.status === 403) {
+      session = null;
+      await ensureSession();
+      return chatOnce(body);
+    }
+    if (err.status === 503) {
+      closeBilling();
+      await sleep(2500);
+      if (!billingModels.length) await waitForModels(6000);
+      return chatOnce(body);
+    }
+    throw err;
+  }
+}
+
+async function aiReply(text, author) {
+  await ensureSession();
+  connectBilling();
+  if (!billingModels.length) await waitForModels(6000);
+  history.push({
+    role: "user",
+    text: `Message Discord de ${author} sur le salon « termux » :\n${text}\n\n(Tu es Claude, assistant sur ce salon. Réponds de façon concise en français.)`,
+  });
+  if (history.length > HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT);
+  await persistHistory();
+  const model = billingModels.includes(PREFERRED_MODEL)
+    ? PREFERRED_MODEL
+    : (billingModels.find((id) => id.startsWith("anthropic/claude")) ??
+      PREFERRED_MODEL);
+  const body = {
+    messages: history.map((m, i) => ({
+      id: `relay-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+      role: m.role,
+      parts: [{ type: "text", text: m.text }],
+    })),
+    model,
+  };
+  const effort = effortFor(model);
+  if (effort) body.reasoning_effort = effort;
+  const reply = await chatWithRetry(body);
+  history.push({ role: "assistant", text: reply });
+  if (history.length > HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT);
+  await persistHistory();
+  return reply;
+}
+
+function rateLimited() {
+  const now = Date.now();
+  while (callTimes.length && now - callTimes[0] > RATE_WINDOW) callTimes.shift();
+  if (callTimes.length >= RATE_MAX) return true;
+  callTimes.push(now);
+  return false;
+}
+
+async function processQueue() {
+  if (processing) return;
+  processing = true;
+  while (queue.length) {
+    const item = queue.shift();
+    if (Date.now() - item.ts > STALE_MS) continue;
+    if (rateLimited()) continue;
+    try {
+      const reply = await aiReply(item.text, item.author);
+      if (reply && relayTabId != null) {
+        chrome.tabs
+          .sendMessage(relayTabId, { type: "claude-relay:reply", text: reply })
+          .catch(() => {});
+      }
+    } catch (err) {
+      console.warn("claude-relay: chat failed:", err?.message ?? err);
+    }
+    await sleep(1200);
+  }
+  processing = false;
+}
+
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.type === "claude-relay:hello") {
+    relayTabId = sender.tab?.id ?? relayTabId;
+    return;
+  }
+  if (msg?.type === "claude-relay:message") {
+    relayTabId = sender.tab?.id ?? relayTabId;
+    if (queue.length < QUEUE_LIMIT) {
+      queue.push({
+        text: String(msg.text ?? "").slice(0, 4000),
+        author: String(msg.author ?? "inconnu").slice(0, 60),
+        ts: Date.now(),
+      });
+    }
+    processQueue();
+  }
+});
