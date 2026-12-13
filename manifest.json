@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Claude",
-  "version": "1.53.5",
+  "version": "1.54.0",
   "default_locale": "en",
   "description": "Claude in Chrome — powered by AI Sidebar",
   "icons": {
@@ -12,7 +12,7 @@
     "128": "icons/favicon-128x128.png"
   },
   "action": {
-    "default_title": "Claude Agent",
+    "default_title": "Claude",
     "default_icon": {
       "16": "icons/favicon-16x16.png",
       "32": "icons/favicon-32x32.png",
@@ -59,19 +59,19 @@
     }
   ],
   "side_panel": {
-    "default_path": "agent/agent.html"
+    "default_path": "src/apps/sidepanel/index.html"
   },
   "background": {
     "service_worker": "service-worker-loader.js",
     "type": "module"
   },
   "commands": {
-    "open-agent-panel": {
+    "_execute_action": {
       "suggested_key": {
         "default": "Ctrl+E",
         "mac": "Command+E"
       },
-      "description": "Ouvrir Claude Agent (contrôle du navigateur)"
+      "description": "Open Claude sidebar"
     }
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt39MzRuMrBIbstxM3NH1oETzeGXK+NBDLznId3Es1Y+85+/hrjRtUXekxr9cHkPplSBFXx1DSGOMUBDEYNUVk2MuXmux1CbD/yK/k1DCUAwBTALHP/GOEkS2mFYUehDUb+SnJ/iyM3FgMHZsOQ1j9FsvzUHn5Jum4IuAm3YL8UcCBPftYxjJmhlTi+nW9KU6l9fX3UJIKFVUelm0xLvzX2FoRFZ7JaLqcWX1eNrZDfuF8VFdq3JwNsGi2qvgjeqs/Hdo1AWy2k6/BwnTOsF4k68U0aLQ6iQYTHctcnb4Y+oKXLB6Cyok0WWWqbqufnVTi3lQ6DRXvV7l0aAuvUwemwIDAQAB"

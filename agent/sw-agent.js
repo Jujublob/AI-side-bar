@@ -1,5 +1,3 @@
-const GOTO_AGENT_MSG = "claude-agent:goto-agent";
-
 async function openAgentPanel(tab) {
   const windowId = tab?.windowId;
   try {
@@ -12,7 +10,7 @@ async function openAgentPanel(tab) {
   } catch {
     /* panel already open or gesture rejected */
   }
-  chrome.runtime.sendMessage({ type: GOTO_AGENT_MSG }).catch(() => {});
+  chrome.runtime.sendMessage({ type: "claude-agent:goto-agent" }).catch(() => {});
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -21,16 +19,6 @@ chrome.runtime.onInstalled.addListener(() => {
     title: "Claude Agent sur cette page",
     contexts: ["page", "selection"],
   });
-});
-
-chrome.action.onClicked.addListener(async (tab) => {
-  await openAgentPanel(tab);
-});
-
-chrome.commands.onCommand.addListener(async (command, tab) => {
-  if (command === "open-agent-panel") {
-    await openAgentPanel(tab);
-  }
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
