@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Claude",
-  "version": "1.51.0",
+  "version": "1.52.0",
   "default_locale": "en",
   "description": "Claude in Chrome — powered by AI Sidebar",
   "icons": {
@@ -73,6 +73,13 @@
         "mac": "Command+E"
       },
       "description": "Open Claude sidebar"
+    },
+    "open-agent-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+A",
+        "mac": "Alt+Shift+A"
+      },
+      "description": "Ouvrir le panneau Claude Agent"
     }
   }
 }

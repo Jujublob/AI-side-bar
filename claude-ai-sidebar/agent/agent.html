@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Claude Agent</title>
+    <link rel="stylesheet" href="/agent/agent.css" />
+  </head>
+  <body>
+    <header class="ag-header">
+      <div class="ag-title">
+        <img src="/icons/claude_icon.svg" alt="" class="ag-logo" />
+        <span>Claude Agent</span>
+      </div>
+      <div class="ag-header-actions">
+        <button id="ag-chat-btn" class="ag-ghost" title="Revenir au chat">Chat</button>
+      </div>
+    </header>
+
+    <div class="ag-controls">
+      <label class="ag-field">
+        <span>Modèle</span>
+        <input id="ag-model" type="text" value="gpt-5.4" spellcheck="false" list="ag-model-list" />
+        <datalist id="ag-model-list">
+          <option value="gpt-5.4"></option>
+          <option value="gpt-5.4-pro"></option>
+          <option value="gpt-5.6"></option>
+          <option value="gpt-5.2"></option>
+          <option value="gpt-4.1"></option>
+        </datalist>
+      </label>
+      <div id="ag-status" class="ag-status">Prêt</div>
+    </div>
+
+    <main id="ag-log" class="ag-log" aria-live="polite"></main>
+
+    <footer class="ag-footer">
+      <textarea
+        id="ag-input"
+        rows="3"
+        placeholder="Décris ce que l'agent doit faire sur cette page… (ex : « cherche un vol Paris→Rome en mai et ouvre le meilleur résultat »)"
+      ></textarea>
+      <div class="ag-footer-actions">
+        <button id="ag-new" class="ag-ghost">Nouvelle session</button>
+        <button id="ag-stop" class="ag-danger" disabled>Arrêter</button>
+        <button id="ag-run" class="ag-primary">Lancer l'agent</button>
+      </div>
+    </footer>
+
+    <script type="module" src="/agent/agent.js"></script>
+  </body>
+</html>

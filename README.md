@@ -20,9 +20,19 @@
 
 Ou charger l'archive : `Claude_AI-Sidebar_merged_1.51.0.zip` (dézipper puis charger le dossier).
 
+### Claude Agent — manipulation du web (v1.52.0)
+
+L'extension fusionnée inclut un **mode agent** : les IA d'AI Sidebar peuvent manipuler le web comme Claude for Chrome, mais sans claude.ai.
+
+- **Ouverture** : raccourci `Alt+Shift+A`, menu contextuel « Claude Agent sur cette page », ou bouton « Agent »/« Chat » pour basculer entre les deux panneaux.
+- **Fonctionnement** : boucle agent côté client. Chaque étape : capture de l'état de la page (URL, titre, éléments interactifs numérotés [ref], texte visible) → envoi au modèle via l'API de chat d'AI Sidebar (`chat.aisidebar.pro/api/v1/chat`, session partagée avec le panneau de chat) → le modèle répond une action JSON (`click`, `type`+`submit`, `select`, `scroll`, `navigate`, `back`, `newTab`, `read`, `wait`, `done`, `fail`) → exécution dans l'onglet via `chrome.scripting` → nouvelle observation. Jusqu'à 25 étapes, bouton Arrêter.
+- **Session** : réutilise la session `@aichatpro/session` du panneau de chat ; sinon crée une session anonyme (`auth/anon`) et gère le refresh.
+- **Modèle** : par défaut `gpt-5.4`, modifiable dans le panneau agent.
+- **Implémentation** : `agent/agent.html|css|js` (panneau + boucle agent), `agent/sw-agent.js` (bridge service worker, importé en fin de `assets/main.ts-CJ-L997r.js`), commande `open-agent-panel` dans le manifest.
+
 ### Limites connues
 
-- Les fonctionnalités d'agent de l'extension Claude (contrôle du navigateur via claude.ai) ne sont pas reprises : leur intelligence était côté serveur claude.ai et ne peut pas fonctionner sans cette connexion. Le « Claude » de l'extension fusionnée est alimenté par les modèles d'AI Sidebar.
+- Les fonctionnalités d'agent de l'extension Claude (contrôle du navigateur via claude.ai) ne sont pas reprises telles quelles : leur intelligence tournait côté serveur claude.ai. À la place, l'extension intègre son propre agent (voir « Claude Agent ») piloté par les modèles d'AI Sidebar, basé sur le DOM (pas de vision par capture d'écran en v1).
 - La connexion/abonnement à aisidebar.pro reste nécessaire pour les modèles servis par AI Sidebar.
 
 ### Contenu du dépôt
