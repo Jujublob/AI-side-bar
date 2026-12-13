@@ -182,6 +182,19 @@ function filePart(dataUrl, filename) {
   };
 }
 
+const modelEfforts = new Map();
+
+function effortFor(modelId) {
+  const info = modelEfforts.get(modelId);
+  if (!info) return "high";
+  const free = info.free ?? [];
+  if (free.includes("high")) return "high";
+  if (free.length) return free[free.length - 1];
+  if (info.mandatory)
+    return (info.supported ?? []).includes("low") ? "low" : "none";
+  return "none";
+}
+
 async function fetchModelList() {
   const s = await ensureSession();
   return new Promise((resolve) => {
@@ -209,6 +222,15 @@ async function fetchModelList() {
         if (data.type === "models_update") {
           clearTimeout(timer);
           const providers = data.llm_models_external?.providers ?? [];
+          for (const p of providers) {
+            for (const m of p.models ?? []) {
+              modelEfforts.set(m.id, {
+                free: m.reasoning_policy?.free_efforts ?? null,
+                supported: m.reasoning?.supported_efforts ?? null,
+                mandatory: !!m.reasoning?.mandatory,
+              });
+            }
+          }
           done(providers.flatMap((p) => (p.models ?? []).map((m) => m.id)));
         }
       } catch {
@@ -259,10 +281,11 @@ async function captureScreenshot() {
 }
 
 async function chatOnce(signal) {
+  const model = modelEl.value.trim() || DEFAULT_MODEL;
   const body = {
     messages: toApiMessages(),
-    model: modelEl.value.trim() || DEFAULT_MODEL,
-    reasoning_effort: "high",
+    model,
+    reasoning_effort: effortFor(model),
   };
   const res = await fetch(`${CHAT_BASE}${API_PATH}/chat`, {
     method: "POST",
@@ -828,6 +851,12 @@ newBtn.addEventListener("click", () => {
 chatBtn.addEventListener("click", () => {
   chrome.runtime.sendMessage({ type: "claude-agent:switch-panel" });
 });
+
+addLog(
+  "obs",
+  "Comment ça marche",
+  "Décris une tâche ci-dessous puis « Lancer l'agent » : il agira directement dans l'onglet actif (clics, saisie, navigation), étape par étape, avec un screenshot de la page à chaque étape. L'onglet doit rester visible."
+);
 
 ensureSession()
   .then(async (s) => {
