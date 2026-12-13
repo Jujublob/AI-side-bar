@@ -183,85 +183,122 @@ function filePart(dataUrl, filename) {
 }
 
 const modelEfforts = new Map();
+let billingWs = null;
+let billingModels = [];
+let billingReconnectTimer = null;
+let modelsWaiters = [];
 
 function effortFor(modelId) {
   const info = modelEfforts.get(modelId);
-  if (!info) return "high";
+  if (!info) return null;
   const free = info.free ?? [];
   if (free.includes("high")) return "high";
   if (free.length) return free[free.length - 1];
   if (info.mandatory)
-    return (info.supported ?? []).includes("low") ? "low" : "none";
-  return "none";
+    return (info.supported ?? []).includes("low") ? "low" : null;
+  return null;
 }
 
-async function fetchModelList() {
-  const s = await ensureSession();
-  return new Promise((resolve) => {
-    let ws;
-    let settled = false;
-    const done = (models) => {
-      if (settled) return;
-      settled = true;
-      try {
-        ws?.close();
-      } catch {
-        /* already closed */
-      }
-      resolve(models);
-    };
-    try {
-      ws = new WebSocket(`${WS_BASE}/api/v1/ws?token=${s.access_token}`);
-    } catch {
-      return done([]);
+function handleModelsUpdate(data) {
+  const providers = data.llm_models_external?.providers ?? [];
+  for (const p of providers) {
+    for (const m of p.models ?? []) {
+      modelEfforts.set(m.id, {
+        free: m.reasoning_policy?.free_efforts ?? null,
+        supported: m.reasoning?.supported_efforts ?? null,
+        mandatory: !!m.reasoning?.mandatory,
+      });
     }
-    const timer = setTimeout(() => done([]), 6000);
-    ws.onmessage = (ev) => {
+  }
+  billingModels = providers.flatMap((p) => (p.models ?? []).map((m) => m.id));
+  fillModelSelect();
+  const waiters = modelsWaiters;
+  modelsWaiters = [];
+  for (const w of waiters) w();
+}
+
+function connectBilling() {
+  if (billingWs) return;
+  ensureSession()
+    .then((s) => {
+      if (billingWs) return;
+      let ws;
       try {
-        const data = JSON.parse(ev.data);
-        if (data.type === "models_update") {
-          clearTimeout(timer);
-          const providers = data.llm_models_external?.providers ?? [];
-          for (const p of providers) {
-            for (const m of p.models ?? []) {
-              modelEfforts.set(m.id, {
-                free: m.reasoning_policy?.free_efforts ?? null,
-                supported: m.reasoning?.supported_efforts ?? null,
-                mandatory: !!m.reasoning?.mandatory,
-              });
-            }
-          }
-          done(providers.flatMap((p) => (p.models ?? []).map((m) => m.id)));
-        }
+        ws = new WebSocket(`${WS_BASE}/api/v1/ws?token=${s.access_token}`);
       } catch {
-        /* ignore malformed events */
+        scheduleBillingReconnect();
+        return;
       }
-    };
-    ws.onerror = () => {
+      billingWs = ws;
+      ws.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          if (data.type === "models_update") handleModelsUpdate(data);
+        } catch {
+          /* ignore malformed events */
+        }
+      };
+      ws.onclose = () => {
+        if (billingWs === ws) billingWs = null;
+        scheduleBillingReconnect();
+      };
+      ws.onerror = () => {
+        try {
+          ws.close();
+        } catch {
+          /* ignore */
+        }
+      };
+    })
+    .catch(() => scheduleBillingReconnect());
+}
+
+function scheduleBillingReconnect() {
+  if (billingReconnectTimer) return;
+  billingReconnectTimer = setTimeout(() => {
+    billingReconnectTimer = null;
+    connectBilling();
+  }, 3000);
+}
+
+function waitForModels(timeoutMs = 8000) {
+  if (billingModels.length) return Promise.resolve(billingModels);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      modelsWaiters = modelsWaiters.filter((w) => w !== wrapped);
+      resolve([]);
+    }, timeoutMs);
+    const wrapped = () => {
       clearTimeout(timer);
-      done([]);
+      resolve(billingModels);
     };
+    modelsWaiters.push(wrapped);
   });
 }
 
-async function initModels() {
-  const models = await fetchModelList();
-  const list = $("ag-model-list");
-  if (!models.length) {
-    modelEl.value = modelEl.value || DEFAULT_MODEL;
-    return;
-  }
-  list.textContent = "";
-  for (const id of models) {
+function fillModelSelect() {
+  if (!billingModels.length) return;
+  const current = modelEl.value;
+  modelEl.textContent = "";
+  for (const id of billingModels) {
     const opt = document.createElement("option");
     opt.value = id;
-    list.appendChild(opt);
+    opt.textContent = id;
+    modelEl.appendChild(opt);
   }
-  if (!models.includes(modelEl.value.trim())) {
-    modelEl.value =
-      models.find((id) => id.startsWith("anthropic/claude") && id.includes("sonnet")) ??
-      models.find((id) => id.startsWith("anthropic/claude")) ??
-      models[0];
+  const preferred =
+    (current && billingModels.includes(current) && current) ||
+    billingModels.find((id) => id.startsWith("anthropic/claude") && id.includes("sonnet")) ||
+    billingModels.find((id) => id.startsWith("anthropic/claude")) ||
+    billingModels[0];
+  modelEl.value = preferred;
+}
+
+async function initModels() {
+  connectBilling();
+  await waitForModels();
+  if (!billingModels.length) {
+    setStatus("Modèles indisponibles — nouvelle tentative en cours…");
   }
 }
 
@@ -281,12 +318,13 @@ async function captureScreenshot() {
 }
 
 async function chatOnce(signal) {
-  const model = modelEl.value.trim() || DEFAULT_MODEL;
+  const model = modelEl.value || DEFAULT_MODEL;
   const body = {
     messages: toApiMessages(),
     model,
-    reasoning_effort: effortFor(model),
   };
+  const effort = effortFor(model);
+  if (effort) body.reasoning_effort = effort;
   const res = await fetch(`${CHAT_BASE}${API_PATH}/chat`, {
     method: "POST",
     headers: authHeaders(),
@@ -692,6 +730,18 @@ async function chatWithRetry(signal) {
       await ensureSession();
       return chatOnce(signal);
     }
+    if (err.status === 503) {
+      if (billingWs) {
+        try {
+          billingWs.close();
+        } catch {
+          /* ignore */
+        }
+      }
+      await new Promise((r) => setTimeout(r, 2500));
+      if (!billingModels.length) await waitForModels(8000);
+      return chatOnce(signal);
+    }
     throw err;
   }
 }
@@ -713,7 +763,13 @@ async function runAgent(goal) {
   try {
     setStatus("Vérification de la session…", "busy");
     await ensureSession();
-    if (!modelEl.value.trim()) await initModels();
+    if (!modelEl.value) {
+      await initModels();
+      if (!modelEl.value)
+        throw new Error(
+          "Liste des modèles indisponible (serveur injoignable). Réessaie dans quelques secondes."
+        );
+    }
     targetTabId = await getTargetTab();
     if (targetTabId == null) throw new Error("Aucun onglet actif trouvé.");
 
@@ -848,11 +904,12 @@ addLog(
 
 ensureSession()
   .then(async (s) => {
+    connectBilling();
     await initModels();
     setStatus(
       s.auth === "authorized"
-        ? `Prêt — connecté (${modelEl.value})`
-        : `Prêt — session anonyme (${modelEl.value})`
+        ? `Prêt — connecté${modelEl.value ? ` (${modelEl.value})` : ""}`
+        : `Prêt — session anonyme${modelEl.value ? ` (${modelEl.value})` : ""}`
     );
   })
   .catch((err) => {

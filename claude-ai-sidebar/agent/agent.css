@@ -69,7 +69,8 @@ body {
   font-size: 12px;
 }
 
-.ag-field input {
+.ag-field input,
+.ag-field select {
   background: var(--panel-2);
   color: var(--text);
   border: 1px solid var(--border);
@@ -77,6 +78,11 @@ body {
   padding: 4px 8px;
   width: 150px;
   font-size: 12px;
+}
+
+.ag-field select option {
+  background: var(--panel-2);
+  color: var(--text);
 }
 
 .ag-check {
