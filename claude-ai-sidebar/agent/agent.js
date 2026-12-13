@@ -2,7 +2,8 @@ const AUTH_BASE = "https://auth.aisidebar.pro";
 const CHAT_BASE = "https://chat.aisidebar.pro";
 const API_PATH = "/api/v1";
 const SESSION_KEY = "@aichatpro/session";
-const DEFAULT_MODEL = "gpt-5.4";
+const WS_BASE = "wss://billing.aisidebar.pro";
+const DEFAULT_MODEL = "anthropic/claude-sonnet-5.5";
 const MAX_STEPS = 25;
 const MAX_API_MESSAGES = 21;
 const MAX_ELEMENTS = 150;
@@ -179,6 +180,67 @@ function filePart(dataUrl, filename) {
     url: dataUrl,
     filename,
   };
+}
+
+async function fetchModelList() {
+  const s = await ensureSession();
+  return new Promise((resolve) => {
+    let ws;
+    let settled = false;
+    const done = (models) => {
+      if (settled) return;
+      settled = true;
+      try {
+        ws?.close();
+      } catch {
+        /* already closed */
+      }
+      resolve(models);
+    };
+    try {
+      ws = new WebSocket(`${WS_BASE}/api/v1/ws?token=${s.access_token}`);
+    } catch {
+      return done([]);
+    }
+    const timer = setTimeout(() => done([]), 6000);
+    ws.onmessage = (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        if (data.type === "models_update") {
+          clearTimeout(timer);
+          const providers = data.llm_models_external?.providers ?? [];
+          done(providers.flatMap((p) => (p.models ?? []).map((m) => m.id)));
+        }
+      } catch {
+        /* ignore malformed events */
+      }
+    };
+    ws.onerror = () => {
+      clearTimeout(timer);
+      done([]);
+    };
+  });
+}
+
+async function initModels() {
+  const models = await fetchModelList();
+  const list = $("ag-model-list");
+  if (!models.length) {
+    modelEl.value = modelEl.value || DEFAULT_MODEL;
+    return;
+  }
+  list.textContent = "";
+  for (const id of models) {
+    const opt = document.createElement("option");
+    opt.value = id;
+    list.appendChild(opt);
+  }
+  if (!models.includes(modelEl.value.trim())) {
+    modelEl.value =
+      models.find((id) => id.startsWith("anthropic/claude") && id.includes("sonnet")) ??
+      models.find((id) => id.startsWith("anthropic/claude")) ??
+      models[0];
+  }
 }
 
 async function captureScreenshot() {
@@ -640,6 +702,7 @@ async function runAgent(goal) {
   try {
     setStatus("Vérification de la session…", "busy");
     await ensureSession();
+    if (!modelEl.value.trim()) await initModels();
     setStatus("Demande d'accès aux onglets…", "busy");
     const granted = await ensureHostPermission();
     if (!granted) throw new Error("Accès aux pages refusé : l'agent ne peut pas agir.");
@@ -767,7 +830,8 @@ chatBtn.addEventListener("click", () => {
 });
 
 ensureSession()
-  .then((s) => {
+  .then(async (s) => {
+    await initModels();
     setStatus(
       s.auth === "authorized"
         ? `Prêt — connecté (${modelEl.value})`
