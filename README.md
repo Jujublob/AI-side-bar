@@ -38,16 +38,18 @@ L'extension fusionnée inclut un **mode agent** : les IA d'AI Sidebar peuvent ma
 - **Vision par screenshot** (v1.53.0) : chaque observation est accompagnée d'une capture PNG de l'onglet visible (case « Screenshot à chaque étape », désactivable), réutilisant le mécanisme natif d'AI Sidebar (`page-capture:request` → `chrome.tabs.captureVisibleTab`). L'image part au modèle au format natif d'AI Sidebar (part `{type:"file", mediaType, url:"data:image/png;base64,…"}`) ; le modèle peut aussi la demander via l'action `{"action":"screenshot"}`.
 - **Implémentation (v1.55.0)** : `agent/page-agent.js` (script injecté dans la page du panneau : hook sur le `fetch` du chat → injection protocole + snapshot + screenshot, lecture SSE de la réponse, exécution des actions via `chrome.scripting`, auto-continuation via le composer) ; `agent/sw-agent.js` (bridge minimal, importé en fin de `assets/main.ts-CJ-L997r.js`).
 
-### Relais Discord — salon « termux » (v1.56.0)
+### Relais Discord — salon « termux » (v1.57.0)
 
-Quand un onglet Discord (discord.com) est ouvert — même en arrière-plan — l'extension surveille le salon `terminal salon / termux` (canal `1581774502713495712`) :
+L'extension fait le pont entre le salon `terminal salon / termux` (canal `1581774502713495712`) et l'IA, **entièrement en arrière-plan via l'API Discord REST avec le token de ton bot** — plus aucun onglet Discord nécessaire, plus aucun content script :
 
-- **Chaque message du salon** (y compris ceux des bots) est envoyé à l'IA (pipeline de chat AI Sidebar, modèle Anthropic Claude par défaut, historique de conversation conservé).
-- **La réponse de l'IA est postée dans le salon** automatiquement (via le composer de Discord, sans toucher à l'API Discord).
-- **Fonctionne en arrière-plan** : pas besoin d'ouvrir le panneau de l'extension ni de rester sur l'onglet Discord ; l'onglet Discord peut rester derrière, tu navigues normalement. L'onglet doit juste rester ouvert (l'extension observe la page Discord).
-- **Activé par défaut** ; interrupteur « 🔗 Salon IA : ON/OFF » en bas à gauche de Discord (état mémorisé).
-- Protection anti-boucle (les messages envoyés par l'IA ne sont pas re-traités) et limitation de débit (max 30 appels IA / 10 min).
-- Implémentation : `discord/relay-content.js` (observation DOM du salon + envoi via composer, content script discord.com) et `discord/relay-sw.js` (session + WebSocket billing + appel chat + file d'attente, importé dans le service worker).
+- **Configuration** : chrome://extensions → Claude → Détails → **Options de l'extension** → colle le **token du bot Discord** → Enregistrer. Le relais est **activé par défaut** (case à cocher sur la même page).
+- **Chaque message du salon** (y compris ceux des bots comme TNT42.dev) est récupéré par polling toutes les ~4 s (`GET /channels/{id}/messages`, comparaison de snowflakes) et envoyé à l'IA (pipeline de chat AI Sidebar, modèle Anthropic Claude par défaut, historique de conversation conservé).
+- **La réponse de l'IA est postée dans le salon** par le bot lui-même (`POST /channels/{id}/messages`).
+- **Fonctionne en arrière-plan** : le service worker interroge Discord directement, tu navigues normalement sans ouvrir l'extension ni Discord.
+- **Statut** : visible en direct sur la page Options (running / off / no_token / error, avec le détail : token invalide 401, permissions 403, rate limit 429…).
+- Protection anti-boucle (les messages postés par le bot ne sont pas re-traités) et limitation de débit (max 30 appels IA / 10 min, file d'attente max 20 messages).
+- **Sécurité** : le token n'est stocké que dans le stockage local de l'extension (`chrome.storage.local`), il n'est jamais envoyé au chat ni publié.
+- Implémentation : `discord/relay-sw.js` (polling REST + session + WebSocket billing + appel chat + file d'attente, importé dans le service worker) et `options/options.{html,js}` (page d'options).
 
 ### Limites connues
 
