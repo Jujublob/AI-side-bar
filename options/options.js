@@ -6,15 +6,31 @@ const saveMsg = $("save-msg");
 const enabledEl = $("enabled");
 const statusEl = $("status");
 
-chrome.storage.local.get(["discordBotToken", "claudeRelayEnabled"]).then((v) => {
-  if (v.discordBotToken) tokenEl.value = v.discordBotToken;
-  enabledEl.checked = v.claudeRelayEnabled !== false;
+const KEYS = ["discordBotToken", "claudeRelayEnabled"];
+
+function syncGet() {
+  return chrome.storage.sync.get(KEYS).catch(() => ({}));
+}
+function localGet() {
+  return chrome.storage.local.get(KEYS).catch(() => ({}));
+}
+
+Promise.all([syncGet(), localGet()]).then(([s, l]) => {
+  const token = s.discordBotToken ?? l.discordBotToken;
+  if (token) tokenEl.value = token;
+  enabledEl.checked = (s.claudeRelayEnabled ?? l.claudeRelayEnabled) !== false;
 });
+
+function persist(values) {
+  return Promise.all([
+    chrome.storage.local.set(values),
+    chrome.storage.sync.set(values).catch(() => {}),
+  ]);
+}
 
 saveBtn.addEventListener("click", () => {
   const token = tokenEl.value.trim();
-  chrome.storage.local
-    .set({ discordBotToken: token, claudeRelayEnabled: enabledEl.checked })
+  persist({ discordBotToken: token, claudeRelayEnabled: enabledEl.checked })
     .then(() => {
       saveMsg.textContent = "✓ enregistré";
       setTimeout(() => (saveMsg.textContent = ""), 2500);
@@ -25,7 +41,7 @@ saveBtn.addEventListener("click", () => {
 });
 
 enabledEl.addEventListener("change", () => {
-  chrome.storage.local.set({ claudeRelayEnabled: enabledEl.checked });
+  persist({ claudeRelayEnabled: enabledEl.checked });
 });
 
 showEl.addEventListener("change", () => {
