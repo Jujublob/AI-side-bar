@@ -72,10 +72,22 @@
       <span id="save-msg"></span>
     </div>
 
-    <h2>2. Relais</h2>
+    <h2>2. Connexion au salon</h2>
+    <div class="row">
+      <button id="invite">Inviter le bot sur le serveur</button>
+      <button id="test">Tester l'accès au salon</button>
+    </div>
+    <div id="test-result" class="muted" style="white-space: pre-wrap; margin-top: 8px;"></div>
+    <p class="muted">
+      « Inviter le bot » ouvre la page d'invitation Discord avec les permissions requises
+      (voir le salon, envoyer, lire l'historique). Après autorisation, clique sur
+      « Tester l'accès » : le résultat doit être ✅.
+    </p>
+
+    <h2>3. Relais</h2>
     <label class="check"><input id="enabled" type="checkbox" checked /> Relais activé (ON par défaut)</label>
 
-    <h2>3. État</h2>
+    <h2>4. État</h2>
     <div id="status">chargement…</div>
 
     <p class="muted">
