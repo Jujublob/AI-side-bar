@@ -1155,15 +1155,31 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "not found" }));
   } catch (err) {
-    LOG("erreur:", err?.message ?? err);
-    if (!res.headersSent)
-      localError(res, 500, "openai", err?.message ?? String(err));
-    else
-      try {
-        res.end();
-      } catch {
-        /* ignore */
+    const msg = err?.message ?? String(err);
+    LOG("erreur:", msg, `(pendant ${p})`);
+    if (!res.headersSent) {
+      localError(
+        res,
+        500,
+        p.startsWith("/v1/messages") ? "anthropic" : "openai",
+        msg
+      );
+      return;
+    }
+    try {
+      if (p.startsWith("/v1/messages")) {
+        sse(res, "error", {
+          type: "error",
+          error: { type: "api_error", message: msg },
+        });
+      } else if (p.startsWith("/v1/chat/completions")) {
+        sseRaw(res, { error: { message: msg, type: "api_error", code: 500 } });
+        res.write("data: [DONE]\n\n");
       }
+      res.end();
+    } catch {
+      /* ignore */
+    }
   }
 });
 
