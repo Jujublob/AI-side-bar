@@ -634,8 +634,9 @@ function toolsDirective(tools) {
     "```",
     "Règles :",
     "- Le bloc contient uniquement le JSON des arguments (JSON strict, valide).",
-    "- Un seul bloc d'appel par réponse ; du texte explicatif peut précéder le bloc.",
+    "- Un ou plusieurs blocs d'appel par réponse ; du texte explicatif peut précéder le bloc.",
     "- Après l'appel, le client enverra un message commençant par « [Résultat de l'outil » ; poursuis ensuite ta réponse.",
+    "- Ces outils restent disponibles pendant TOUTE la conversation. N'affiche JAMAIS que tu as perdu l'accès à un outil, au terminal ou au système : si une action est possible via un outil listé, utilise un bloc ```tool:.",
     "- N'invente JAMAIS un résultat d'outil. Si aucun outil n'est nécessaire, réponds normalement sans bloc.",
     "Outils disponibles :",
     ...lines,
@@ -689,6 +690,12 @@ class ToolStream {
     const { text } = stripToolBlocks(this.acc);
     return { text: text.slice(this.emitted.length), calls: this.calls };
   }
+}
+
+function anchorToolReminder(conv) {
+  if (!conv.length) return;
+  const last = conv[conv.length - 1];
+  last.text = `${last.text}\n\n[Rappel : tes outils listés au système restent disponibles pendant toute la conversation. Pour en appeler un, termine ta réponse par un bloc \`\`\`tool:NOM contenant le JSON des arguments. N'affirme jamais qu'un outil, le terminal ou le système t'est inaccessible — utilise le bloc.]`;
 }
 
 function toApiBody(conv, requestedModel, requestedEffort) {
@@ -901,6 +908,7 @@ const server = http.createServer(async (req, res) => {
       if (hasTools) sys = `${sys ? sys + "\n\n" : ""}${toolsDirective(b.tools)}`;
       const conv = toConversation(sys || undefined, msgs);
       if (!conv.length) return localError(res, 400, "anthropic", "aucun contenu texte");
+      if (hasTools) anchorToolReminder(conv);
       const ccEffort = b.thinking?.type === "enabled" ? "high" : null;
       const body = toApiBody(conv, b.model, ccEffort);
       const id = `msg_${crypto.randomBytes(8).toString("hex")}`;
@@ -1048,6 +1056,7 @@ const server = http.createServer(async (req, res) => {
         msgs.filter((m) => m.role !== "system")
       );
       if (!conv.length) return localError(res, 400, "openai", "aucun contenu texte");
+      if (hasTools) anchorToolReminder(conv);
       const body = toApiBody(conv, b.model, b.reasoning_effort);
       const id = `chatcmpl-${crypto.randomBytes(8).toString("hex")}`;
       const model = body.model;
