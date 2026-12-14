@@ -18,6 +18,8 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
+import tls from "node:tls";
+import net from "node:net";
 
 const PORT = Number(process.env.PORT || 8789);
 const AUTH_BASE = process.env.AUTH_BASE || "https://auth.aisidebar.pro";
@@ -161,12 +163,192 @@ function authHeaders() {
 }
 
 // ---------- billing WS (rend l'utilisateur « en ligne » + liste des modèles) ----------
+// Le WebSocket natif de Node n'envoie pas d'en-tête Origin → le serveur refuse
+// la poignée de main. On ouvre donc la connexion à la main (socket TLS brute),
+// avec exactement les mêmes en-têtes que le service worker de l'extension.
 
 let billingWs = null;
 let billingTimer = null;
+let billingFailures = 0;
 let billingModels = [];
 const modelEfforts = new Map();
 let modelsWaiters = [];
+
+function maskFrame(opcode, payload = Buffer.alloc(0)) {
+  const len = payload.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.alloc(2);
+    header[1] = 0x80 | len;
+  } else if (len <= 0xffff) {
+    header = Buffer.alloc(4);
+    header[1] = 0x80 | 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[1] = 0x80 | 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  header[0] = 0x80 | opcode;
+  const mask = crypto.randomBytes(4);
+  const masked = Buffer.from(payload);
+  for (let i = 0; i < masked.length; i++) masked[i] ^= mask[i & 3];
+  return Buffer.concat([header, mask, masked]);
+}
+
+function readServerFrame(buf) {
+  if (buf.length < 2) return null;
+  const opcode = buf[0] & 0x0f;
+  const fin = (buf[0] & 0x80) !== 0;
+  const masked = (buf[1] & 0x80) !== 0;
+  let len = buf[1] & 0x7f;
+  let off = 2;
+  if (len === 126) {
+    if (buf.length < 4) return null;
+    len = buf.readUInt16BE(2);
+    off = 4;
+  } else if (len === 127) {
+    if (buf.length < 10) return null;
+    len = Number(buf.readBigUInt64BE(2));
+    off = 10;
+  }
+  const maskLen = masked ? 4 : 0;
+  if (buf.length < off + maskLen + len) return null;
+  let payload = Buffer.from(buf.subarray(off + maskLen, off + maskLen + len));
+  if (masked) {
+    const mask = buf.subarray(off, off + 4);
+    for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+  }
+  return { opcode, fin, payload, rest: buf.subarray(off + maskLen + len) };
+}
+
+function openBillingSocket(session, handlers) {
+  const url = new URL(
+    `${WS_BASE}${API_PATH}/ws?token=${encodeURIComponent(session.access_token)}`
+  );
+  const socket =
+    url.protocol === "wss:"
+      ? tls.connect({
+          host: url.hostname,
+          port: Number(url.port) || 443,
+          servername: url.hostname,
+        })
+      : net.connect({ host: url.hostname, port: Number(url.port) || 80 });
+  const key = crypto.randomBytes(16).toString("base64");
+  const conn = {
+    alive: false,
+    send(obj) {
+      if (!conn.alive) return;
+      try {
+        socket.write(maskFrame(1, Buffer.from(JSON.stringify(obj), "utf8")));
+      } catch {
+        /* connexion morte */
+      }
+    },
+    close() {
+      conn.alive = false;
+      try {
+        socket.write(maskFrame(8, Buffer.alloc(2)));
+      } catch {
+        /* ignore */
+      }
+      try {
+        socket.end();
+      } catch {
+        /* ignore */
+      }
+    },
+  };
+  let buf = Buffer.alloc(0);
+  let opened = false;
+  let frags = [];
+  socket.on("connect", () => {
+    socket.write(
+      `GET ${url.pathname}${url.search} HTTP/1.1\r\n` +
+        `Host: ${url.host}\r\n` +
+        `Upgrade: websocket\r\n` +
+        `Connection: Upgrade\r\n` +
+        `Sec-WebSocket-Key: ${key}\r\n` +
+        `Sec-WebSocket-Version: 13\r\n` +
+        `Origin: chrome-extension://${EXTENSION_ID}\r\n` +
+        `User-Agent: ${UA}\r\n\r\n`
+    );
+  });
+  socket.on("data", (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    if (!opened) {
+      const idx = buf.indexOf("\r\n\r\n");
+      if (idx < 0) return;
+      const statusLine = buf.subarray(0, idx).toString().split("\r\n")[0];
+      buf = buf.subarray(idx + 4);
+      if (!/^HTTP\/1\.1 101/i.test(statusLine)) {
+        handlers.onHandshakeError(statusLine);
+        socket.destroy();
+        return;
+      }
+      opened = true;
+      conn.alive = true;
+      handlers.onOpen();
+    }
+    for (;;) {
+      const f = readServerFrame(buf);
+      if (!f) break;
+      buf = f.rest;
+      if (f.opcode === 8) {
+        const code = f.payload.length >= 2 ? f.payload.readUInt16BE(0) : 0;
+        conn.alive = false;
+        try {
+          socket.destroy();
+        } catch {
+          /* ignore */
+        }
+        handlers.onClose(code);
+        return;
+      }
+      if (f.opcode === 9) {
+        try {
+          socket.write(maskFrame(10, f.payload));
+        } catch {
+          /* ignore */
+        }
+        continue;
+      }
+      if (f.opcode === 10) continue;
+      if (f.opcode === 1 || f.opcode === 2 || f.opcode === 0) {
+        if (!f.fin) {
+          frags.push(f.payload);
+          continue;
+        }
+        let data = f.payload;
+        if (frags.length) {
+          frags.push(f.payload);
+          data = Buffer.concat(frags);
+          frags = [];
+        }
+        try {
+          handlers.onMessage(JSON.parse(data.toString("utf8")));
+        } catch {
+          /* message malformé */
+        }
+      }
+    }
+  });
+  socket.on("close", () => {
+    if (conn.alive) {
+      conn.alive = false;
+      handlers.onClose(0);
+    }
+  });
+  socket.on("error", (err) => {
+    try {
+      socket.destroy();
+    } catch {
+      /* ignore */
+    }
+    if (!conn.alive && !opened) handlers.onError(err);
+  });
+  return conn;
+}
 
 function handleModelsUpdate(data) {
   const providers = data.llm_models_external?.providers ?? [];
@@ -191,34 +373,33 @@ function connectBilling() {
   ensureSession()
     .then((s) => {
       if (billingWs) return;
-      let ws;
-      try {
-        ws = new WebSocket(`${WS_BASE}${API_PATH}/ws?token=${s.access_token}`);
-      } catch {
-        scheduleBillingReconnect();
-        return;
-      }
-      billingWs = ws;
-      ws.onopen = () => LOG("billing WS connecté (en ligne)");
-      ws.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(ev.data);
+      const conn = openBillingSocket(s, {
+        onOpen() {
+          billingFailures = 0;
+          LOG("billing WS connecté (en ligne)");
+        },
+        onMessage(data) {
           if (data.type === "models_update") handleModelsUpdate(data);
-        } catch {
-          /* ignore */
-        }
-      };
-      ws.onclose = () => {
-        if (billingWs === ws) billingWs = null;
-        scheduleBillingReconnect();
-      };
-      ws.onerror = () => {
-        try {
-          ws.close();
-        } catch {
-          /* ignore */
-        }
-      };
+        },
+        onHandshakeError(statusLine) {
+          billingFailures++;
+          if (billingFailures <= 2 || billingFailures % 10 === 0)
+            LOG(`billing WS refusé : ${statusLine} — nouvelle tentative dans 3 s`);
+        },
+        onError(err) {
+          billingFailures++;
+          if (billingFailures <= 2 || billingFailures % 10 === 0)
+            LOG(`billing WS erreur : ${err.message} — nouvelle tentative dans 3 s`);
+        },
+        onClose(code) {
+          if (billingWs === conn) {
+            billingWs = null;
+            if (code) LOG(`billing WS fermé par le serveur (code ${code})`);
+            scheduleBillingReconnect();
+          }
+        },
+      });
+      billingWs = conn;
     })
     .catch(() => scheduleBillingReconnect());
 }
@@ -233,10 +414,10 @@ function scheduleBillingReconnect() {
 
 function closeBilling() {
   if (billingWs) {
-    const ws = billingWs;
+    const conn = billingWs;
     billingWs = null;
     try {
-      ws.close();
+      conn.close();
     } catch {
       /* ignore */
     }
