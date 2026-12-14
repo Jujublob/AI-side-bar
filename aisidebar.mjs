@@ -482,6 +482,7 @@ function normalizeEffort(requested, modelId) {
 // ---------- appel chat (SSE) ----------
 
 async function chatOnce(body, onDelta) {
+  await ensureSession();
   const res = await fetch(`${CHAT_BASE}${API_PATH}/chat`, {
     method: "POST",
     headers: authHeaders(),
