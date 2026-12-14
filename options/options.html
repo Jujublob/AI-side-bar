@@ -63,7 +63,23 @@
       sans onglet Discord ouvert.
     </p>
 
-    <h2>1. Token du bot Discord</h2>
+    <h2>1. Pont direct (recommandé)</h2>
+    <p class="muted">
+      Connecte l'extension directement au bridge (termux) : instantané, sans Discord.
+      Le bridge affiche l'URL et le secret à chaque démarrage.
+    </p>
+    <label for="bridge-url">URL du bridge (affichée par ./start.sh)</label>
+    <input id="bridge-url" type="text" placeholder="ws://100.115.92.x:8788/ws" spellcheck="false" autocomplete="off" />
+    <label for="bridge-secret">Secret du bridge (BRIDGE_SECRET)</label>
+    <input id="bridge-secret" type="password" placeholder="coller le secret ici" spellcheck="false" autocomplete="off" />
+    <div class="row">
+      <button id="bridge-save">Connecter</button>
+      <label class="check"><input id="bridge-show" type="checkbox" /> afficher</label>
+      <span id="bridge-msg" style="color: #7dc98f; font-size: 12px;"></span>
+    </div>
+    <div id="bridge-status" class="muted" style="white-space: pre-wrap; margin-top: 8px;">chargement…</div>
+
+    <h2>2. Token du bot Discord (secours)</h2>
     <label for="token">Token (secret) — reste stocké localement, ne le partage pas</label>
     <input id="token" type="password" placeholder="coller le token du bot ici" spellcheck="false" autocomplete="off" />
     <div class="row">
@@ -72,7 +88,7 @@
       <span id="save-msg"></span>
     </div>
 
-    <h2>2. Connexion au salon</h2>
+    <h2>3. Connexion au salon (secours Discord)</h2>
     <div class="row">
       <button id="invite">Inviter le bot sur le serveur</button>
       <button id="test">Tester l'accès au salon</button>
@@ -84,10 +100,10 @@
       « Tester l'accès » : le résultat doit être ✅.
     </p>
 
-    <h2>3. Relais</h2>
+    <h2>4. Relais Discord</h2>
     <label class="check"><input id="enabled" type="checkbox" checked /> Relais activé (ON par défaut)</label>
 
-    <h2>4. État</h2>
+    <h2>5. État du relais Discord</h2>
     <div id="status">chargement…</div>
 
     <p class="muted">

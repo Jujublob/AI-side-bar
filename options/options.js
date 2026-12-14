@@ -8,6 +8,12 @@ const statusEl = $("status");
 const inviteBtn = $("invite");
 const testBtn = $("test");
 const testResultEl = $("test-result");
+const bridgeUrlEl = $("bridge-url");
+const bridgeSecretEl = $("bridge-secret");
+const bridgeSaveBtn = $("bridge-save");
+const bridgeShowEl = $("bridge-show");
+const bridgeMsgEl = $("bridge-msg");
+const bridgeStatusEl = $("bridge-status");
 
 const CHANNEL_ID = "1581774502713495712";
 const GUILD_ID = "1581067732093370521";
@@ -64,6 +70,56 @@ enabledEl.addEventListener("change", () => {
 showEl.addEventListener("change", () => {
   tokenEl.type = showEl.checked ? "text" : "password";
 });
+
+bridgeShowEl.addEventListener("change", () => {
+  bridgeSecretEl.type = bridgeShowEl.checked ? "text" : "password";
+});
+
+chrome.storage.local.get(["bridgeUrl", "bridgeSecret"]).then((v) => {
+  if (v.bridgeUrl) bridgeUrlEl.value = v.bridgeUrl;
+  if (v.bridgeSecret) bridgeSecretEl.value = v.bridgeSecret;
+});
+
+bridgeSaveBtn.addEventListener("click", () => {
+  chrome.storage.local
+    .set({ bridgeUrl: bridgeUrlEl.value.trim(), bridgeSecret: bridgeSecretEl.value.trim() })
+    .then(() => {
+      bridgeMsgEl.textContent = "✓ enregistré — connexion…";
+      setTimeout(() => (bridgeMsgEl.textContent = ""), 2500);
+    })
+    .catch((err) => {
+      bridgeMsgEl.textContent = `erreur: ${err.message}`;
+    });
+});
+
+const BRIDGE_STATE_LABELS = {
+  connected: "✅ Pont direct connecté — réponses instantanées",
+  connecting: "⏳ Connexion au bridge…",
+  disconnected: "🔌 Déconnecté — nouvelle tentative en cours (bridge lancé ?)",
+  no_url: "⚠️ Aucune URL de bridge — lance ./start.sh dans termux et colle l'URL affichée",
+  no_secret: "⚠️ Secret manquant — colle le secret affiché par ./start.sh",
+  error: "❌ Erreur",
+};
+
+function renderBridgeStatus(st) {
+  if (!st) {
+    bridgeStatusEl.textContent = "En attente d'activité du service worker…";
+    return;
+  }
+  let text = BRIDGE_STATE_LABELS[st.state] ?? st.state;
+  if (st.state === "error" && st.detail) text += `\n${st.detail}`;
+  if (st.ts) text += `\nDernière activité : ${fmtAge(st.ts)}`;
+  bridgeStatusEl.textContent = text;
+}
+
+function refreshBridgeStatus() {
+  chrome.storage.local
+    .get("bridgeStatus")
+    .then((v) => renderBridgeStatus(v.bridgeStatus))
+    .catch(() => {});
+}
+refreshBridgeStatus();
+setInterval(refreshBridgeStatus, 2000);
 
 function appIdFromToken(token) {
   try {

@@ -722,3 +722,5 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     loadConfig().then(applyConfig).catch(() => {});
   }
 });
+
+export { aiReplyConversation };
