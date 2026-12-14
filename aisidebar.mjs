@@ -278,6 +278,19 @@ function pickModel(requested) {
   );
 }
 
+// niveau demandé par le CLI (vibe /thinking, ou Claude Code thinking) → effort valide
+function normalizeEffort(requested, modelId) {
+  if (!requested) return null;
+  let e = String(requested).toLowerCase();
+  if (e === "max") e = "high";
+  if (e === "off") return null;
+  const info = modelEfforts.get(modelId);
+  if (!info) return e;
+  const allowed = new Set([...(info.free ?? []), ...(info.supported ?? [])]);
+  if (!allowed.size || allowed.has(e)) return e;
+  return effortFor(modelId);
+}
+
 // ---------- appel chat (SSE) ----------
 
 async function chatOnce(body, onDelta) {
@@ -388,7 +401,7 @@ function toConversation(system, messages) {
   return conv;
 }
 
-function toApiBody(conv, requestedModel) {
+function toApiBody(conv, requestedModel, requestedEffort) {
   const model = pickModel(requestedModel);
   const body = {
     messages: conv.map((m, i) => ({
@@ -398,7 +411,9 @@ function toApiBody(conv, requestedModel) {
     })),
     model,
   };
-  const effort = effortFor(model);
+  const effort =
+    normalizeEffort(requestedEffort ?? process.env.REASONING_EFFORT, model) ??
+    effortFor(model);
   if (effort) body.reasoning_effort = effort;
   return body;
 }
@@ -471,13 +486,17 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname.replace(/\/+$/, "") || "/";
   try {
     if (p === "/health") {
+      const model = pickModel(null);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
           ok: true,
           billing: !!billingWs,
           models: billingModels.length,
-          model: pickModel(null),
+          model,
+          effort:
+            normalizeEffort(process.env.REASONING_EFFORT, model) ??
+            effortFor(model),
           session: session ? session.user_id : null,
         })
       );
@@ -498,7 +517,8 @@ const server = http.createServer(async (req, res) => {
       const b = JSON.parse((await readBody(req)) || "{}");
       const conv = toConversation(b.system, b.messages);
       if (!conv.length) return localError(res, 400, "anthropic", "aucun contenu texte");
-      const body = toApiBody(conv, b.model);
+      const ccEffort = b.thinking?.type === "enabled" ? "high" : null;
+      const body = toApiBody(conv, b.model, ccEffort);
       const id = `msg_${crypto.randomBytes(8).toString("hex")}`;
       const model = body.model;
       const tin = conv.reduce((n, m) => n + roughTokens(m.text), 0);
@@ -564,7 +584,7 @@ const server = http.createServer(async (req, res) => {
         msgs.filter((m) => m.role !== "system")
       );
       if (!conv.length) return localError(res, 400, "openai", "aucun contenu texte");
-      const body = toApiBody(conv, b.model);
+      const body = toApiBody(conv, b.model, b.reasoning_effort);
       const id = `chatcmpl-${crypto.randomBytes(8).toString("hex")}`;
       const model = body.model;
       const tin = conv.reduce((n, m) => n + roughTokens(m.text), 0);
