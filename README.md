@@ -50,14 +50,62 @@ export AISIDEBAR_KEY=local
 vibe
 ```
 
+## Choisir un modèle (les 17 disponibles)
+
+La commande `/model` de vibe liste et change de modèle. Pour que **tous** les
+modèles des serveurs AI Sidebar soient proposés, génère la config complète :
+
+```sh
+node aisidebar.mjs --print-config > ~/.vibe/config.toml   # régénère tout le fichier
+node aisidebar.mjs --models                               # juste la liste
+```
+
+`--print-config` écrit un bloc `[[models]]` par modèle réel, avec
+`alias = nom complet` (vibe affiche donc le vrai nom, ex.
+`anthropic/claude-sonnet-5.5`). Tu peux aussi consulter
+`GET http://127.0.0.1:8789/v1/models` (format OpenAI).
+
 **Reasoning effort** : dans vibe, `/thinking` (off / low / medium / high / max)
 change le niveau à chaud. Il est transmis à l'IA avec correction automatique si
 le modèle ne le supporte pas (`max` → `high`, niveau refusé → effort gratuit du
 modèle). Tu peux aussi forcer un défaut avec `export REASONING_EFFORT=high`.
 
+## Outils : l'IA peut coder (bash, fichiers...)
+
+L'API de l'extension ignore le champ `tools` — le pont **traduit donc les
+outils en texte**, sans rien exécuter lui-même :
+
+- quand le CLI envoie ses définitions d'outils, le pont ajoute au prompt système
+  un protocole : le modèle termine sa réponse par un bloc
+  ` ```tool:NOM ` contenant le JSON des arguments ;
+- le pont détecte le bloc (y compris en streaming, sans jamais l'afficher) et le
+  reconvertit en vrais `tool_calls` OpenAI / `tool_use` Anthropic ;
+- les résultats d'outils du CLI sont renvoyés au modèle sous forme
+  `[Résultat de l'outil ...]`.
+
+Résultat : **vibe garde tout son agentique** (bash, écriture/lecture de
+fichiers, permissions dans ton propre filesystem) et les mises à jour de vibe
+restent sans risque. Testé de bout en bout : vibe crée et relit de vrais
+fichiers via le pont.
+
 **Aucune modification de vibe n'est nécessaire** : tout passe par ce fichier de
 config et ce script. Les mises à jour de vibe ne cassent rien — c'est justement
 pour ça qu'on ne modifie pas le programme.
+
+## Avoir un vibe récent (3.x) dans Debian proot
+
+`pip install mistral-vibe` échoue sur Termux direct (pas de rouilles aarch64
+android), mais **réussit dans Debian proot** avec Rust :
+
+```sh
+proot-distro login debian
+apt update && apt install -y python3-pip rustc cargo build-essential python3-dev pkg-config
+pip install mistral-vibe --break-system-packages
+vibe --version
+```
+
+La config (`~/.vibe/config.toml`, `[[providers]]`/`[[models]]`, `api_style`)
+est identique entre 2.9.4 et 3.2.3 : rien à changer.
 
 ## Avec Claude Code
 
@@ -87,9 +135,9 @@ rafraîchie automatiquement (401/403), recréée si nécessaire.
 
 ## Limites connues
 
-- **Texte seul** : pas de tool use (l'API de l'extension n'en propose pas) — les
-  CLIs fonctionnent en conversation ; les agents qui ont besoin d'outils
-  natifs seront dégradés.
+- **Outils traduits en texte** : l'API de l'extension n'a pas de tool use natif ;
+  le pont le simule (voir plus haut). Les outils avec entrées binaires/images ne
+  passent pas.
 - Les quotas réels du service (gratuit) s'appliquent côté serveurs AI Sidebar.
 
 ## Mode extension (optionnel)

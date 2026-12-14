@@ -8,7 +8,14 @@
 //   POST /v1/messages              (compatible Anthropic  — Claude Code)
 //   POST /v1/messages/count_tokens (compatible Anthropic)
 //   POST /v1/chat/completions      (compatible OpenAI     — Mistral CLI et autres)
+//   GET  /v1/models                (liste des modèles réels, format OpenAI)
 //   GET  /health
+// Flags : --models (liste), --print-config (génère ~/.vibe/config.toml complet)
+//
+// Outils : l'API de l'extension ignore "tools" ; le pont traduit — directive
+// ```tool:NOM injectée au système, blocs du modèle reconverti en tool_calls /
+// tool_use, résultats renvoyés en [Résultat de l'outil ...]. Rien n'est exécuté
+// ici : le CLI garde ses permissions et son filesystem.
 //
 // Env : PORT (8789), MODEL, EXTENSION_ID, AUTH_BASE, CHAT_BASE, WS_BASE,
 //       SESSION_FILE, TIMEOUT_MS, QUIET=1
@@ -566,10 +573,32 @@ function systemText(system) {
   return "";
 }
 
-// {system?, messages:[{role, content}]} -> conversation [{role, text}]
+// {system?, messages:[{role, content, tool_calls?, tool_call_id?, name?}]} -> [{role, text}]
 function toConversation(system, messages) {
   const conv = [];
   for (const m of Array.isArray(messages) ? messages : []) {
+    if (m?.role === "tool") {
+      const body = blockText(m?.content) || "(résultat vide)";
+      const head = `[Résultat de l'outil ${m?.name || m?.tool_call_id || "inconnu"}]`;
+      const prev = conv[conv.length - 1];
+      if (prev?.role === "user" && prev.text.startsWith("[Résultat de l'outil"))
+        prev.text += `\n\n${head}\n${body}`;
+      else conv.push({ role: "user", text: `${head}\n${body}` });
+      continue;
+    }
+    if (m?.role === "assistant" && Array.isArray(m?.tool_calls) && m.tool_calls.length) {
+      const blocks = m.tool_calls.map((tc) => {
+        const n = tc?.function?.name ?? tc?.name ?? "inconnu";
+        const a =
+          typeof tc?.function?.arguments === "string"
+            ? tc.function.arguments
+            : JSON.stringify(tc?.function?.arguments ?? {});
+        return `\`\`\`tool:${n}\n${a}\n\`\`\``;
+      });
+      const t = blockText(m?.content);
+      conv.push({ role: "assistant", text: [t, ...blocks].filter(Boolean).join("\n\n") });
+      continue;
+    }
     const role = m?.role === "assistant" ? "assistant" : "user";
     const t = blockText(m?.content);
     if (t) conv.push({ role, text: t });
@@ -580,6 +609,86 @@ function toConversation(system, messages) {
     else conv.unshift({ role: "user", text: sys });
   }
   return conv;
+}
+
+// ---------- pont outils (blocs ```tool:NOM ↔ tool_calls) ----------
+
+function toolsDirective(tools) {
+  const lines = [];
+  for (const t of Array.isArray(tools) ? tools : []) {
+    const name = t?.function?.name ?? t?.name ?? "";
+    if (!name) continue;
+    const desc = t?.function?.description ?? t?.description ?? "";
+    const schema = t?.function?.parameters ?? t?.input_schema ?? null;
+    lines.push(
+      `- ${name}${desc ? ` — ${desc}` : ""}` +
+        (schema ? `\n  Paramètres (JSON Schema) : ${JSON.stringify(schema)}` : "")
+    );
+  }
+  if (!lines.length) return "";
+  return [
+    "# Appel d'outils",
+    "Tu disposes d'outils exécutés par le client (CLI). Pour appeler un outil, TERMINE ta réponse par un bloc de code exactement dans ce format :",
+    "```tool:NOM",
+    '{"parametre":"valeur"}',
+    "```",
+    "Règles :",
+    "- Le bloc contient uniquement le JSON des arguments (JSON strict, valide).",
+    "- Un seul bloc d'appel par réponse ; du texte explicatif peut précéder le bloc.",
+    "- Après l'appel, le client enverra un message commençant par « [Résultat de l'outil » ; poursuis ensuite ta réponse.",
+    "- N'invente JAMAIS un résultat d'outil. Si aucun outil n'est nécessaire, réponds normalement sans bloc.",
+    "Outils disponibles :",
+    ...lines,
+  ].join("\n");
+}
+
+// retire les blocs ```tool:NAME complets, retourne { text, calls:[{name, arguments}] }
+function stripToolBlocks(text) {
+  const calls = [];
+  const out = String(text ?? "").replace(
+    /```([^\n`]*)\n([\s\S]*?)```/g,
+    (m0, lang, inner) => {
+      const name = String(lang).trim();
+      if (!name.startsWith("tool:")) return m0;
+      calls.push({ name: name.slice(5).trim() || "inconnu", arguments: inner.trim() });
+      return "";
+    }
+  );
+  return { text: out, calls };
+}
+
+// filtre de flux : laisse passer le texte, retient les blocs ```tool: en cours
+class ToolStream {
+  constructor() {
+    this.acc = "";
+    this.pos = 0;
+    this.emitted = "";
+    this.calls = [];
+  }
+  push(d) {
+    this.acc += d ?? "";
+  }
+  flush() {
+    const positions = [];
+    let i = this.acc.indexOf("```");
+    while (i !== -1) {
+      positions.push(i);
+      i = this.acc.indexOf("```", i + 3);
+    }
+    const cand =
+      positions.length % 2 === 1 ? positions[positions.length - 1] : this.acc.length;
+    if (cand <= this.pos) return "";
+    const { text, calls } = stripToolBlocks(this.acc.slice(this.pos, cand));
+    this.calls.push(...calls);
+    this.pos = cand;
+    this.emitted += text;
+    return text;
+  }
+  end() {
+    this.flush();
+    const { text } = stripToolBlocks(this.acc);
+    return { text: text.slice(this.emitted.length), calls: this.calls };
+  }
 }
 
 function toApiBody(conv, requestedModel, requestedEffort) {
@@ -602,6 +711,15 @@ function toApiBody(conv, requestedModel, requestedEffort) {
 // ---------- réponses locales ----------
 
 const roughTokens = (s) => Math.ceil((s || "").length / 4);
+
+function safeJsonParse(s) {
+  try {
+    const v = JSON.parse(s);
+    return v && typeof v === "object" ? v : { value: v };
+  } catch {
+    return { _raw: String(s ?? "") };
+  }
+}
 
 function anthropicMessage(id, model, text, tin, tout) {
   return {
@@ -654,6 +772,48 @@ function localError(res, status, kind, message) {
   res.end(JSON.stringify(body));
 }
 
+// ---------- utilitaires CLI (--models, --print-config) ----------
+
+async function realModels(timeoutMs = 10000) {
+  try {
+    await ensureSession();
+    connectBilling();
+    return await waitForModels(timeoutMs);
+  } catch {
+    return [];
+  }
+}
+
+async function runFlag() {
+  const argv = process.argv.slice(2);
+  if (argv.includes("--models")) {
+    const list = await realModels();
+    console.log(list.length ? list.join("\n") : "(aucun modèle reçu — le pont est-il en ligne ?)");
+    process.exit(0);
+  }
+  if (argv.includes("--print-config")) {
+    const list = await realModels();
+    const models = list.length ? list : [pickModel(null)];
+    const active = pickModel(models.includes(DEFAULT_MODEL) ? DEFAULT_MODEL : models[0]);
+    const lines = [
+      `active_model = "${active}"`,
+      "",
+      "[[providers]]",
+      'name = "aisidebar"',
+      `api_base = "http://127.0.0.1:${PORT}/v1"`,
+      'api_key_env_var = "AISIDEBAR_KEY"',
+      'api_style = "reasoning"',
+      "",
+    ];
+    for (const id of models)
+      lines.push("[[models]]", `name = "${id}"`, 'provider = "aisidebar"', `alias = "${id}"`, "");
+    console.log(lines.join("\n"));
+    process.exit(0);
+  }
+}
+
+await runFlag();
+
 // ---------- serveur local ----------
 
 async function readBody(req) {
@@ -684,6 +844,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (p === "/v1/models") {
+      const data = (billingModels.length ? billingModels : [pickModel(null)]).map(
+        (mid) => ({ id: mid, object: "model", owned_by: "aisidebar" })
+      );
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ object: "list", data }));
+      return;
+    }
+
     if (p === "/v1/messages/count_tokens") {
       const b = JSON.parse((await readBody(req)) || "{}");
       let total = roughTokens(systemText(b.system));
@@ -696,13 +865,52 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/v1/messages") {
       const b = JSON.parse((await readBody(req)) || "{}");
-      const conv = toConversation(b.system, b.messages);
+      const hasTools = Array.isArray(b.tools) && b.tools.length > 0;
+      // noms d'outils résolus depuis les tool_use précédents (id -> nom)
+      const toolNames = new Map();
+      for (const m of b.messages ?? [])
+        for (const blk of Array.isArray(m?.content) ? m.content : [])
+          if (blk?.type === "tool_use" && blk.id) toolNames.set(blk.id, blk.name ?? "inconnu");
+      // blocs Anthropic (tool_use / tool_result) -> texte protocole
+      const msgs = (b.messages ?? []).map((m) => {
+        if (!Array.isArray(m?.content)) return m;
+        const parts = [];
+        for (const blk of m.content) {
+          if (blk?.type === "text") parts.push(blk.text ?? "");
+          else if (blk?.type === "tool_use")
+            parts.push(
+              `\n\`\`\`tool:${blk.name ?? "inconnu"}\n${JSON.stringify(
+                blk.input ?? {}
+              )}\n\`\`\`\n`
+            );
+          else if (blk?.type === "tool_result") {
+            const rt =
+              blockText(blk.content) ||
+              (blk.content != null ? JSON.stringify(blk.content) : "(résultat vide)");
+            const label = toolNames.get(blk.tool_use_id) ?? "inconnu";
+            parts.push(
+              `\n[Résultat de l'outil ${label} (appel ${blk.tool_use_id ?? "?"})]\n${rt}\n`
+            );
+          }
+        }
+        return { ...m, content: parts.join("\n") };
+      });
+      let sys = systemText(b.system);
+      if (hasTools) sys = `${sys ? sys + "\n\n" : ""}${toolsDirective(b.tools)}`;
+      const conv = toConversation(sys || undefined, msgs);
       if (!conv.length) return localError(res, 400, "anthropic", "aucun contenu texte");
       const ccEffort = b.thinking?.type === "enabled" ? "high" : null;
       const body = toApiBody(conv, b.model, ccEffort);
       const id = `msg_${crypto.randomBytes(8).toString("hex")}`;
       const model = body.model;
       const tin = conv.reduce((n, m) => n + roughTokens(m.text), 0);
+      const anthropicToolUse = (calls) =>
+        calls.map((c) => ({
+          type: "tool_use",
+          id: `toolu_${crypto.randomBytes(10).toString("hex")}`,
+          name: c.name,
+          input: safeJsonParse(c.arguments),
+        }));
       if (b.stream) {
         res.writeHead(200, {
           "Content-Type": "text/event-stream",
@@ -719,32 +927,100 @@ const server = http.createServer(async (req, res) => {
           content_block: { type: "text", text: "" },
         });
         let tout = 0;
-        const text = await chat(body, (d) => {
-          tout += roughTokens(d);
+        let calls = [];
+        if (hasTools) {
+          const filt = new ToolStream();
+          await chat(body, (d) => {
+            tout += roughTokens(d);
+            filt.push(d);
+            const out = filt.flush();
+            if (out)
+              sse(res, "content_block_delta", {
+                type: "content_block_delta",
+                index: 0,
+                delta: { type: "text_delta", text: out },
+              });
+          });
+          const end = filt.end();
+          calls = end.calls;
+          if (end.text)
+            sse(res, "content_block_delta", {
+              type: "content_block_delta",
+              index: 0,
+              delta: { type: "text_delta", text: end.text },
+            });
+        } else {
+          await chat(body, (d) => {
+            tout += roughTokens(d);
+            sse(res, "content_block_delta", {
+              type: "content_block_delta",
+              index: 0,
+              delta: { type: "text_delta", text: d },
+            });
+          });
+        }
+        sse(res, "content_block_stop", { type: "content_block_stop", index: 0 });
+        const uses = calls.length ? anthropicToolUse(calls) : [];
+        uses.forEach((tu, i) => {
+          const idx = i + 1;
+          sse(res, "content_block_start", {
+            type: "content_block_start",
+            index: idx,
+            content_block: { type: "tool_use", id: tu.id, name: tu.name, input: {} },
+          });
           sse(res, "content_block_delta", {
             type: "content_block_delta",
-            index: 0,
-            delta: { type: "text_delta", text: d },
+            index: idx,
+            delta: { type: "input_json_delta", partial_json: JSON.stringify(tu.input) },
           });
+          sse(res, "content_block_stop", { type: "content_block_stop", index: idx });
         });
-        sse(res, "content_block_stop", { type: "content_block_stop", index: 0 });
         sse(res, "message_delta", {
           type: "message_delta",
-          delta: { stop_reason: "end_turn", stop_sequence: null },
-          usage: { output_tokens: tout || roughTokens(text) },
+          delta: {
+            stop_reason: uses.length ? "tool_use" : "end_turn",
+            stop_sequence: null,
+          },
+          usage: { output_tokens: tout || roughTokens(JSON.stringify(uses)) },
         });
         sse(res, "message_stop", { type: "message_stop" });
         res.end();
-        LOG(`anthropic ${model} — ${text.length} car (stream)`);
+        LOG(
+          `anthropic ${model} — stream` +
+            (uses.length ? ` (${uses.length} appel(s) d'outil)` : "")
+        );
       } else {
-        const text = await chat(body, null);
+        const raw = await chat(body, null);
+        const { text, calls } = stripToolBlocks(raw);
+        if (hasTools && calls.length) {
+          const uses = anthropicToolUse(calls);
+          const content = [
+            ...(text.trim() ? [{ type: "text", text: text.trim() }] : []),
+            ...uses,
+          ];
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              id,
+              type: "message",
+              role: "assistant",
+              model,
+              content,
+              stop_reason: "tool_use",
+              stop_sequence: null,
+              usage: { input_tokens: tin, output_tokens: roughTokens(raw) },
+            })
+          );
+          LOG(`anthropic ${model} — ${calls.length} appel(s) d'outil`);
+          return;
+        }
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify(
-            anthropicMessage(id, model, text, tin, roughTokens(text))
+            anthropicMessage(id, model, raw, tin, roughTokens(raw))
           )
         );
-        LOG(`anthropic ${model} — ${text.length} car`);
+        LOG(`anthropic ${model} — ${raw.length} car`);
       }
       return;
     }
@@ -754,12 +1030,17 @@ const server = http.createServer(async (req, res) => {
       const msgs = (b.messages ?? []).map((m) => ({
         role: m?.role,
         content: m?.content,
+        tool_calls: m?.tool_calls,
+        tool_call_id: m?.tool_call_id,
+        name: m?.name,
       }));
-      const system = msgs
+      const hasTools = Array.isArray(b.tools) && b.tools.length > 0;
+      let system = msgs
         .filter((m) => m.role === "system")
         .map((m) => blockText(m.content))
         .join("\n")
         .trim();
+      if (hasTools) system = `${system ? system + "\n\n" : ""}${toolsDirective(b.tools)}`;
       const conv = toConversation(
         system || undefined,
         msgs.filter((m) => m.role !== "system")
@@ -769,39 +1050,50 @@ const server = http.createServer(async (req, res) => {
       const id = `chatcmpl-${crypto.randomBytes(8).toString("hex")}`;
       const model = body.model;
       const tin = conv.reduce((n, m) => n + roughTokens(m.text), 0);
+      const toolCallChunks = (calls) =>
+        calls.map((c, i) => ({
+          index: i,
+          id: `call_${crypto.randomBytes(8).toString("hex")}`,
+          type: "function",
+          function: { name: c.name, arguments: c.arguments },
+        }));
+      const finish = hasTools && "tool_calls";
       if (b.stream) {
         res.writeHead(200, {
           "Content-Type": "text/event-stream",
           "Cache-Control": "no-cache",
           Connection: "keep-alive",
         });
-        sseRaw(res, {
-          id,
-          object: "chat.completion.chunk",
-          created: Math.floor(Date.now() / 1000),
-          model,
-          choices: [{ index: 0, delta: { role: "assistant" }, finish_reason: null }],
-        });
-        let tout = 0;
-        await chat(body, (d) => {
-          tout += roughTokens(d);
+        const chunk = (delta, fr = null) =>
           sseRaw(res, {
             id,
             object: "chat.completion.chunk",
             created: Math.floor(Date.now() / 1000),
             model,
-            choices: [
-              { index: 0, delta: { content: d }, finish_reason: null },
-            ],
+            choices: [{ index: 0, delta, finish_reason: fr }],
           });
-        });
-        sseRaw(res, {
-          id,
-          object: "chat.completion.chunk",
-          created: Math.floor(Date.now() / 1000),
-          model,
-          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-        });
+        chunk({ role: "assistant" });
+        let tout = 0;
+        let calls = [];
+        if (hasTools) {
+          const filt = new ToolStream();
+          await chat(body, (d) => {
+            tout += roughTokens(d);
+            filt.push(d);
+            const out = filt.flush();
+            if (out) chunk({ content: out });
+          });
+          const end = filt.end();
+          calls = end.calls;
+          if (end.text) chunk({ content: end.text });
+          if (calls.length) for (const tc of toolCallChunks(calls)) chunk({ tool_calls: [tc] });
+        } else {
+          await chat(body, (d) => {
+            tout += roughTokens(d);
+            chunk({ content: d });
+          });
+        }
+        chunk({}, finish || "stop");
         sseRaw(res, {
           id,
           object: "chat.completion.chunk",
@@ -812,14 +1104,48 @@ const server = http.createServer(async (req, res) => {
         });
         res.write("data: [DONE]\n\n");
         res.end();
-        LOG(`openai ${model} — réponse streamée`);
+        LOG(
+          `openai ${model} — réponse streamée` +
+            (calls.length ? ` (${calls.length} appel(s) d'outil)` : "")
+        );
       } else {
-        const text = await chat(body, null);
+        const raw = await chat(body, null);
+        const { text, calls } = stripToolBlocks(raw);
+        const tout = roughTokens(text);
+        if (hasTools && calls.length) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              id,
+              object: "chat.completion",
+              created: Math.floor(Date.now() / 1000),
+              model,
+              choices: [
+                {
+                  index: 0,
+                  message: {
+                    role: "assistant",
+                    content: text.trim() || null,
+                    tool_calls: toolCallChunks(calls),
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+              usage: {
+                prompt_tokens: tin,
+                completion_tokens: tout,
+                total_tokens: tin + tout,
+              },
+            })
+          );
+          LOG(`openai ${model} — ${calls.length} appel(s) d'outil`);
+          return;
+        }
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
-          JSON.stringify(openaiCompletion(id, model, text, tin, roughTokens(text)))
+          JSON.stringify(openaiCompletion(id, model, raw, tin, roughTokens(raw)))
         );
-        LOG(`openai ${model} — ${text.length} car`);
+        LOG(`openai ${model} — ${raw.length} car`);
       }
       return;
     }
