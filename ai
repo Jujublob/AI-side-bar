@@ -1,0 +1,9 @@
+#!/data/data/com.termux/files/usr/bin/sh
+set -e
+cd "$HOME/projets/InfinityAI"
+if ! curl -s http://127.0.0.1:8789/health > /dev/null; then
+  echo "* démarrage du pont..."
+  nohup node aisidebar.mjs > "$HOME/.aisidebar.log" 2>&1 &
+  sleep 3
+fi
+exec proot-distro login debian -- aiclaude "$@"
