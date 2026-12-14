@@ -46,8 +46,8 @@ const SESSION_FILE =
   path.join(os.homedir(), ".config", "aisidebar-bridge", "session.json");
 
 const LOG = (...a) =>
-  !QUIET &&
-  console.log(`[aisidebar ${new Date().toISOString().slice(11, 19)}]`, ...a);
+  process.env.QUIET !== "1" &&
+  console.error(`[aisidebar ${new Date().toISOString().slice(11, 19)}]`, ...a);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -786,6 +786,8 @@ async function realModels(timeoutMs = 10000) {
 
 async function runFlag() {
   const argv = process.argv.slice(2);
+  if (!argv.includes("--models") && !argv.includes("--print-config")) return;
+  process.env.QUIET = "1";
   if (argv.includes("--models")) {
     const list = await realModels();
     console.log(list.length ? list.join("\n") : "(aucun modèle reçu — le pont est-il en ligne ?)");
