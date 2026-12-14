@@ -1,7 +1,9 @@
 #!/bin/sh
-# Démarre le bridge Claude Code <-> Discord.
-# Usage : DISCORD_BOT_TOKEN=xxx ./start.sh
-: "${DISCORD_BOT_TOKEN:?Variable DISCORD_BOT_TOKEN manquante — mets le token du bot}"
+# Démarre le bridge Claude Code <-> extension.
+# Usage :
+#   ./start.sh                                (pont direct uniquement, secret généré)
+#   BRIDGE_SECRET=xxx ./start.sh              (secret fixe)
+#   DISCORD_BOT_TOKEN=xxx ./start.sh          (secours Discord en plus)
 if ! command -v node >/dev/null 2>&1; then
   echo "node est introuvable — installe Node.js 18 ou plus (termux : pkg install nodejs)" >&2
   exit 1
