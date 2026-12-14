@@ -1,37 +1,49 @@
 #!/usr/bin/env node
-// Bridge Claude Code <-> Discord <-> extension "Claude" (claude-ai-sidebar).
+// Bridge Claude Code <-> extension "Claude" (claude-ai-sidebar).
 //
 // Claude Code (termux) parle un protocole HTTP type API Anthropic. Ce programme
-// expose cette API en local, transmet la requête COMPLETE (system + tous les
-// messages) dans le salon #termux sous forme de messages marqués [CC:Q:...],
-// attend la réponse de l'extension navigateur (messages marqués [CC:A:...],
-// postés en reply du premier message de la requête), et la renvoie à Claude Code.
+// expose cette API en local, et transmet chaque requête complète (system +
+// messages) à l'extension navigateur par DEUX chemins possibles :
+//
+//   1. PONT DIRECT (recommandé) : serveur WebSocket sur 0.0.0.0:WS_PORT.
+//      L'extension s'y connecte (URL + secret configurés dans ses options),
+//      reçoit les requêtes en push et renvoie les réponses instantanément.
+//      Pas de Discord, pas de token bot, pas de découpage de messages.
+//
+//   2. SALON DISCORD (secours) : comme avant, requêtes marquées [CC:Q:...]
+//      dans #termux, réponses marquées [CC:A:...] en reply. Utilisé seulement
+//      quand aucune extension n'est connectée au pont direct.
 //
 // Variables d'environnement :
-//   DISCORD_BOT_TOKEN    (requis) token du bot Discord
+//   DISCORD_BOT_TOKEN    (optionnel) token du bot Discord (secours uniquement)
 //   DISCORD_CHANNEL_ID   (defaut 1581774502713495712) salon #termux
-//   PORT                 (defaut 8787) port du serveur local
-//   POLL_MS              (defaut 2000) intervalle de polling des réponses
+//   PORT                 (defaut 8787) port de l'API locale (127.0.0.1)
+//   WS_PORT              (defaut 8788) port du pont WebSocket (0.0.0.0)
+//   BRIDGE_SECRET        (defaut : généré et affiché) mot de passe du pont direct
+//   POLL_MS              (defaut 2000) intervalle de polling Discord (secours)
 //   BRIDGE_TIMEOUT_MS    (defaut 180000) abandon si pas de réponse
 
 import http from "node:http";
+import crypto from "node:crypto";
+import os from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const BOT_TOKEN = (process.env.DISCORD_BOT_TOKEN || "").trim();
 const CHANNEL_ID = process.env.DISCORD_CHANNEL_ID || "1581774502713495712";
 const PORT = Number(process.env.PORT || 8787);
+const WS_PORT = Number(process.env.WS_PORT || 8788);
+const BRIDGE_SECRET = (process.env.BRIDGE_SECRET || "").trim();
 const POLL_MS = Number(process.env.POLL_MS || 2000);
 const TIMEOUT_MS = Number(process.env.BRIDGE_TIMEOUT_MS || 180000);
 const API = "https://discord.com/api/v9";
 const CHUNK_SIZE = 1800;
-
-if (!BOT_TOKEN) {
-  console.error("[bridge] variable DISCORD_BOT_TOKEN manquante");
-  process.exit(1);
-}
+const WS_SECRET = BRIDGE_SECRET || crypto.randomBytes(12).toString("base64url");
+const MAX_FRAME = 64 * 1024 * 1024;
 
 let botUserId = null;
 let chain = Promise.resolve();
+let wsClient = null;
+const pendingWs = new Map();
 
 async function discord(path, opts = {}, retries = 3) {
   const res = await fetch(`${API}${path}`, {
@@ -144,6 +156,13 @@ async function postChunked(kind, req, payload, anchorId) {
 }
 
 async function askDiscord(requestBody) {
+  if (!BOT_TOKEN) {
+    throw new Error(
+      "aucune extension connectée au pont direct, et pas de DISCORD_BOT_TOKEN — " +
+        "configure le pont direct dans les options de l'extension (URL + secret), " +
+        "ou définis DISCORD_BOT_TOKEN pour le secours Discord"
+    );
+  }
   await ensureBotId();
   const req = reqId();
   const payload = JSON.stringify({
@@ -191,6 +210,244 @@ async function askDiscord(requestBody) {
       "que le bot est sur le serveur, et que le navigateur est ouvert."
   );
 }
+
+// ---------- Pont direct : WebSocket (RFC 6455, sans dépendance) ----------
+
+const WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+
+function wsAccept(key) {
+  return crypto.createHash("sha1").update(key + WS_MAGIC).digest("base64");
+}
+
+function wsEncode(opcode, payload = Buffer.alloc(0)) {
+  const len = payload.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.alloc(2);
+    header[1] = len;
+  } else if (len <= 0xffff) {
+    header = Buffer.alloc(4);
+    header[1] = 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  header[0] = 0x80 | opcode;
+  return Buffer.concat([header, payload]);
+}
+
+class WsConn {
+  constructor(socket) {
+    this.socket = socket;
+    this.buf = Buffer.alloc(0);
+    this.frags = [];
+    this.authed = false;
+    this.alive = true;
+  }
+
+  send(obj) {
+    if (!this.socket.writable) return;
+    try {
+      this.socket.write(wsEncode(1, Buffer.from(JSON.stringify(obj), "utf8")));
+    } catch {
+      /* connexion morte */
+    }
+  }
+
+  close(code = 1000) {
+    try {
+      const body = Buffer.alloc(2);
+      body.writeUInt16BE(code);
+      this.socket.write(wsEncode(8, body));
+      this.socket.end();
+    } catch {
+      /* ignore */
+    }
+    this.alive = false;
+  }
+
+  feed(chunk, onMessage) {
+    this.buf = Buffer.concat([this.buf, chunk]);
+    for (;;) {
+      if (!this.alive) return;
+      const frame = this.readFrame();
+      if (!frame) return;
+      const { opcode, fin, payload } = frame;
+      if (opcode === 8) {
+        this.close();
+        return;
+      }
+      if (opcode === 9) {
+        try {
+          this.socket.write(wsEncode(10, payload));
+        } catch {
+          /* ignore */
+        }
+        continue;
+      }
+      if (opcode === 10) continue;
+      if (opcode === 1 || opcode === 2 || opcode === 0) {
+        let data = payload;
+        if (!fin) {
+          this.frags.push(payload);
+          continue;
+        }
+        if (this.frags.length) {
+          this.frags.push(payload);
+          data = Buffer.concat(this.frags);
+          this.frags = [];
+        }
+        let msg = null;
+        try {
+          msg = JSON.parse(data.toString("utf8"));
+        } catch {
+          continue;
+        }
+        onMessage(msg);
+      }
+    }
+  }
+
+  readFrame() {
+    const buf = this.buf;
+    if (buf.length < 2) return null;
+    const b0 = buf[0];
+    const b1 = buf[1];
+    const opcode = b0 & 0x0f;
+    const fin = (b0 & 0x80) !== 0;
+    const masked = (b1 & 0x80) !== 0;
+    let len = b1 & 0x7f;
+    let off = 2;
+    if (len === 126) {
+      if (buf.length < 4) return null;
+      len = buf.readUInt16BE(2);
+      off = 4;
+    } else if (len === 127) {
+      if (buf.length < 10) return null;
+      len = Number(buf.readBigUInt64BE(2));
+      off = 10;
+    }
+    if (len > MAX_FRAME) {
+      this.close(1009);
+      return null;
+    }
+    const maskLen = masked ? 4 : 0;
+    if (buf.length < off + maskLen + len) return null;
+    const payload = Buffer.from(buf.subarray(off + maskLen, off + maskLen + len));
+    if (masked) {
+      const mask = buf.subarray(off, off + 4);
+      for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+    }
+    this.buf = buf.subarray(off + maskLen + len);
+    return { opcode, fin, payload };
+  }
+}
+
+function handleWsMessage(conn, msg) {
+  if (msg?.type === "hello") {
+    if (String(msg.secret || "") !== WS_SECRET) {
+      conn.send({ type: "error", message: "secret invalide" });
+      conn.close(1008);
+      return;
+    }
+    conn.authed = true;
+    if (wsClient && wsClient !== conn) {
+      try {
+        wsClient.close(1000);
+      } catch {
+        /* ignore */
+      }
+    }
+    wsClient = conn;
+    conn.send({ type: "welcome" });
+    console.log("[bridge] extension connectée au pont direct ✅");
+    return;
+  }
+  if (!conn.authed) {
+    conn.close(1008);
+    return;
+  }
+  if (msg?.type === "reply" || msg?.type === "error") {
+    const p = pendingWs.get(msg.id);
+    if (!p) return;
+    clearTimeout(p.timer);
+    pendingWs.delete(msg.id);
+    if (msg.type === "reply") p.resolve(String(msg.text ?? ""));
+    else p.reject(new Error(String(msg.message || "erreur extension")));
+  }
+}
+
+function wsClientReady() {
+  return !!(wsClient && wsClient.authed && wsClient.alive);
+}
+
+function askViaWs(body) {
+  const conn = wsClient;
+  if (!wsClientReady()) {
+    return Promise.reject(new Error("aucune extension connectée au pont direct"));
+  }
+  const id = reqId();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingWs.delete(id);
+      reject(
+        new Error(
+          `pas de réponse de l'extension (pont direct) en ${Math.round(TIMEOUT_MS / 1000)} s — Chrome est-il ouvert ?`
+        )
+      );
+    }, TIMEOUT_MS);
+    pendingWs.set(id, { resolve, reject, timer });
+    conn.send({
+      type: "request",
+      id,
+      system: body.system ?? "",
+      messages: Array.isArray(body.messages) ? body.messages : [],
+    });
+  });
+}
+
+const wsServer = http.createServer(() => {});
+wsServer.on("upgrade", (req, socket) => {
+  const url = (req.url || "").split("?")[0];
+  const key = req.headers["sec-websocket-key"];
+  if (url !== "/ws" || !key) {
+    socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  socket.write(
+    "HTTP/1.1 101 Switching Protocols\r\n" +
+      "Upgrade: websocket\r\n" +
+      "Connection: Upgrade\r\n" +
+      `Sec-WebSocket-Accept: ${wsAccept(key)}\r\n\r\n`
+  );
+  socket.setNoDelay(true);
+  const conn = new WsConn(socket);
+  socket.on("data", (chunk) => {
+    try {
+      conn.feed(chunk, (m) => handleWsMessage(conn, m));
+    } catch (err) {
+      console.error("[bridge] ws :", err?.message || err);
+    }
+  });
+  socket.on("close", () => {
+    conn.alive = false;
+    if (wsClient === conn) {
+      wsClient = null;
+      console.log("[bridge] extension déconnectée du pont direct");
+    }
+  });
+  socket.on("error", () => {
+    conn.alive = false;
+    try {
+      socket.destroy();
+    } catch {
+      /* ignore */
+    }
+  });
+});
 
 function messageId() {
   return `msg_bridge_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -305,7 +562,9 @@ const server = http.createServer((req, res) => {
       }
       chain = chain.then(async () => {
         try {
-          const text = await askDiscord(body);
+          const viaWs = wsClientReady();
+          console.log(`[bridge] requête reçue — chemin : ${viaWs ? "pont direct" : "Discord"}`);
+          const text = viaWs ? await askViaWs(body) : await askDiscord(body);
           if (stream) sseMessage(res, text, model);
           else jsonMessage(res, text, model);
         } catch (err) {
@@ -335,12 +594,37 @@ const server = http.createServer((req, res) => {
   res.end(JSON.stringify({ error: { type: "not_found_error" } }));
 });
 
-server.listen(PORT, "127.0.0.1", async () => {
-  console.log(`[bridge] écoute sur http://127.0.0.1:${PORT} (salon ${CHANNEL_ID})`);
-  try {
-    await ensureBotId();
-    await checkChannelAccess();
-  } catch (err) {
-    console.error(`[bridge] impossible de vérifier le token : ${err?.message || err}`);
+server.listen(PORT, "127.0.0.1", () => {
+  console.log(`[bridge] API locale (Claude Code) : http://127.0.0.1:${PORT}`);
+});
+
+wsServer.listen(WS_PORT, "0.0.0.0", () => {
+  const urls = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const n of list || []) {
+      if (n.family === "IPv4" && !n.internal) urls.push(`ws://${n.address}:${WS_PORT}/ws`);
+    }
+  }
+  if (urls.length) {
+    console.log("[bridge] pont direct — colle cette URL dans l'extension :");
+    for (const u of urls) console.log(`[bridge]   ${u}`);
+  } else {
+    console.log(
+      `[bridge] pont direct : ws://<ip-du-conteneur>:${WS_PORT}/ws (aucune IP détectée — lance \`ip addr\` dans termux)`
+    );
+  }
+  console.log(
+    BRIDGE_SECRET
+      ? "[bridge] secret du pont : défini via BRIDGE_SECRET ✅"
+      : `[bridge] secret du pont (généré, à coller dans l'extension) : ${WS_SECRET}\n[bridge]   (définis BRIDGE_SECRET pour garder le même à chaque démarrage)`
+  );
+  if (BOT_TOKEN) {
+    ensureBotId()
+      .then(checkChannelAccess)
+      .catch((err) => {
+        console.error(`[bridge] Discord (secours) indisponible : ${err?.message || err}`);
+      });
+  } else {
+    console.log("[bridge] Discord (secours) désactivé — pas de DISCORD_BOT_TOKEN");
   }
 });
