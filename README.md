@@ -24,6 +24,40 @@ Vérifier que ça tourne :
 curl http://127.0.0.1:8789/health
 ```
 
+## Installation complète depuis zéro (autre appareil)
+
+Sur un appareil neuf (Chromebook/Android + Termux) :
+
+**1. Termux + GitHub (le repo est privé)** — dans Termux :
+
+```sh
+pkg install -y git gh
+gh auth login          # choix : GitHub.com → HTTPS → navigateur
+```
+
+**2. Cloner et tout installer en une fois** :
+
+```sh
+mkdir -p ~/projets
+gh repo clone Jujublob/InfinityAI ~/projets/InfinityAI
+cd ~/projets/InfinityAI
+sh install-termux.sh
+```
+
+Le script installe node/git/proot-distro dans Termux, Debian en proot,
+node + Claude Code + le wrapper `aiclaude` dans le proot, et le raccourci `ai`.
+
+**3. Lancer tout** (démarre le pont s'il n'est pas déjà lancé, puis Claude Code) :
+
+```sh
+ai
+```
+
+Arguments passés à Claude Code, ex. : `ai --resume <id-de-session>`.
+
+Log du pont : `~/.aisidebar.log` — session du pont :
+`~/.config/aisidebar-bridge/session.json`.
+
 ## Avec Vibe Code (Mistral)
 
 Dans `~/.vibe/config.toml` :
