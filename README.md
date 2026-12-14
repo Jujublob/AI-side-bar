@@ -76,6 +76,7 @@ active_model = "aisidebar-sonnet"
 name = "aisidebar"
 api_base = "http://127.0.0.1:8789/v1"
 api_key_env_var = "AISIDEBAR_KEY"   # n'importe quoi, clé locale non vérifiée
+api_style = "reasoning"             # envoie reasoning_effort comme l'API AI Sidebar
 
 [[models]]
 name = "anthropic/claude-sonnet-5.5"
@@ -83,9 +84,21 @@ provider = "aisidebar"
 alias = "aisidebar-sonnet"
 ```
 
-puis `export AISIDEBAR_KEY=local` et lancer `vibe`. Le modèle demandé est
-corrigé automatiquement d'après la liste reçue du WebSocket billing, et le
-`reasoning_effort` gratuit du modèle est appliqué (comme l'extension).
+puis `export AISIDEBAR_KEY=local` et lancer `vibe`.
+
+**Reasoning effort** : dans vibe, la commande `/thinking` (off / low / medium /
+high / max) change le niveau à chaud — il est transmis tel quel à l'IA, avec
+correction automatique si le modèle ne le supporte pas (et `max` → `high`).
+Sans choix, l'effort gratuit du modèle est appliqué (comme l'extension). Tu
+peux aussi forcer un niveau par défaut avec `export REASONING_EFFORT=high`. Avec
+Claude Code, activer le thinking équivaut à `high`.
+
+Le modèle demandé est corrigé automatiquement d'après la liste reçue du
+WebSocket billing.
+
+**Aucune modification de vibe n'est nécessaire** : tout passe par ce fichier de
+config et ce script. Les mises à jour de vibe (ou de Claude Code) ne cassent
+donc rien — c'est justement pour ça qu'on ne modifie pas le programme.
 
 ## Installation (termux)
 
