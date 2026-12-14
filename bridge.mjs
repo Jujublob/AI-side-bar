@@ -66,6 +66,29 @@ async function ensureBotId() {
   return botUserId;
 }
 
+async function checkChannelAccess() {
+  try {
+    const msgs = await discord(`/channels/${CHANNEL_ID}/messages?limit=1`);
+    console.log(
+      `[bridge] ✅ lecture du salon OK (${Array.isArray(msgs) ? msgs.length : 0} message récent visible) — le bridge peut lire et écrire.`
+    );
+  } catch (err) {
+    const detail = String(err?.message || err);
+    if (detail.includes("403")) {
+      console.error(
+        `[bridge] ❌ le bot ne peut PAS LIRE le salon (403) : les réponses de l'extension ne seront jamais récupérées.` +
+          `\n[bridge]    Le bot poste pourtant bien (les requêtes partent) — il manque donc une permission en lecture` +
+          `\n[bridge]    (Voir le salon + Lire l'historique) pour CE bot sur CE salon, ou le salon a une restriction.` +
+          `\n[bridge]    Ré-invite le bot avec : https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot&permissions=68608`
+      );
+    } else if (detail.includes("401")) {
+      console.error("[bridge] ❌ token invalide (401) sur la lecture du salon.");
+    } else {
+      console.error(`[bridge] ⚠️ test de lecture du salon échoué : ${detail}`);
+    }
+  }
+}
+
 function textOf(content) {
   if (!Array.isArray(content)) return String(content ?? "").trim();
   return content
@@ -140,7 +163,10 @@ async function askDiscord(requestBody) {
     await sleep(POLL_MS);
     const msgs = await discord(
       `/channels/${CHANNEL_ID}/messages?limit=100&after=${afterId}`
-    ).catch(() => null);
+    ).catch((err) => {
+      console.log(`[bridge] polling réponses : ${err?.message || err}`);
+      return null;
+    });
     if (!Array.isArray(msgs)) continue;
     for (const m of msgs) {
       if (BigInt(m.id) > BigInt(afterId)) afterId = m.id;
@@ -313,6 +339,7 @@ server.listen(PORT, "127.0.0.1", async () => {
   console.log(`[bridge] écoute sur http://127.0.0.1:${PORT} (salon ${CHANNEL_ID})`);
   try {
     await ensureBotId();
+    await checkChannelAccess();
   } catch (err) {
     console.error(`[bridge] impossible de vérifier le token : ${err?.message || err}`);
   }
