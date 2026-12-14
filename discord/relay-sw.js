@@ -539,7 +539,9 @@ async function tick() {
   );
   if (res.status === 401) throw new Error("Token du bot invalide (401)");
   if (res.status === 403)
-    throw new Error("Accès refusé au salon (403) — le bot est-il sur le serveur ?");
+    throw new Error(
+      "Accès refusé au salon (403) — dans les options de l'extension, clique sur « Inviter le bot sur le serveur » puis « Tester l'accès »."
+    );
   if (res.status === 429) {
     const data = await res.json().catch(() => ({}));
     await sleep(Math.ceil((data.retry_after ?? 1) * 1000));
