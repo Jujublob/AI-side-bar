@@ -10,6 +10,7 @@ const testBtn = $("test");
 const testResultEl = $("test-result");
 
 const CHANNEL_ID = "1581774502713495712";
+const GUILD_ID = "1581067732093370521";
 const INVITE_PERMISSIONS = 68608;
 
 const KEYS = ["discordBotToken", "claudeRelayEnabled"];
@@ -90,28 +91,58 @@ inviteBtn.addEventListener("click", () => {
 
 testBtn.addEventListener("click", async () => {
   testResultEl.textContent = "Test en cours…";
+  const token = tokenEl.value.trim();
   try {
+    const meRes = await fetch("https://discord.com/api/v9/users/@me", {
+      headers: { Authorization: `Bot ${token}` },
+    });
+    if (meRes.status === 401) {
+      testResultEl.textContent =
+        "❌ 401 : token invalide — re-colle le token du bot (portail développeur → Bot → Reset Token).";
+      return;
+    }
+    if (!meRes.ok) {
+      testResultEl.textContent = `❌ HTTP ${meRes.status} sur /users/@me`;
+      return;
+    }
+    const me = await meRes.json();
+    let line = `Token = bot « ${me.username} » (${me.id}).`;
+    let present = null;
+    const gsRes = await fetch("https://discord.com/api/v9/users/@me/guilds", {
+      headers: { Authorization: `Bot ${token}` },
+    });
+    if (gsRes.ok) {
+      const guilds = await gsRes.json().catch(() => []);
+      present = Array.isArray(guilds) && guilds.some((g) => g.id === GUILD_ID);
+      line += present
+        ? " Bot présent sur le serveur « IA terminal »."
+        : " Bot ABSENT du serveur « IA terminal ».";
+    }
     const res = await fetch(
       `https://discord.com/api/v9/channels/${CHANNEL_ID}/messages?limit=1`,
-      { headers: { Authorization: `Bot ${tokenEl.value.trim()}` } }
+      { headers: { Authorization: `Bot ${token}` } }
     );
     if (res.ok) {
       const msgs = await res.json().catch(() => []);
-      testResultEl.textContent = `✅ Accès OK — ${Array.isArray(msgs) ? msgs.length : 0} message(s) récent(s) visible(s). Tout est prêt !`;
+      testResultEl.textContent =
+        `✅ Accès OK — ${Array.isArray(msgs) ? msgs.length : 0} message(s) récent(s) visible(s). ` +
+        `Connecté en tant que « ${me.username} ». Tout est prêt !`;
       return;
     }
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401) {
-      testResultEl.textContent = "❌ 401 : token invalide — re-colle le token du bot (portail développeur → Bot → Reset Token).";
-    } else if (res.status === 403) {
+    if (res.status === 403) {
       testResultEl.textContent =
-        `❌ 403 (${data.message ?? "Missing Permissions"}) : le bot n'a pas accès au salon.\n` +
-        "Clique sur « Inviter le bot sur le serveur » ci-dessus et autorise — ça met à jour ses permissions.";
-    } else if (res.status === 404) {
-      testResultEl.textContent = "❌ 404 : salon introuvable — vérifie l'identifiant du salon.";
-    } else {
-      testResultEl.textContent = `❌ HTTP ${res.status} : ${data.message ?? "erreur Discord"}`;
+        `❌ 403 (${data.message ?? "Missing Permissions"}). ${line}\n` +
+        (present
+          ? "→ Permissions du salon insuffisantes : clique sur « Inviter le bot sur le serveur » et autorise (ça met à jour ses permissions)."
+          : "→ Ce n'est probablement pas le bon bot (le bridge Termux, lui, tourne avec Blobot) : colle le token de Blobot, ou invite ce bot via le bouton.");
+      return;
     }
+    if (res.status === 404) {
+      testResultEl.textContent = `❌ 404 : salon introuvable — vérifie l'identifiant du salon. ${line}`;
+      return;
+    }
+    testResultEl.textContent = `❌ HTTP ${res.status} : ${data.message ?? "erreur Discord"}. ${line}`;
   } catch (err) {
     testResultEl.textContent = `❌ Échec réseau : ${err?.message ?? err}`;
   }

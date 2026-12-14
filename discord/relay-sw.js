@@ -12,6 +12,7 @@ const RATE_WINDOW = 10 * 60 * 1000;
 
 const DISCORD_API = "https://discord.com/api/v9";
 const CHANNEL_ID = "1581774502713495712";
+const GUILD_ID = "1581067732093370521";
 const POLL_MS = 4000;
 const POSTED_KEEP = 50;
 const CHUNK_SIZE = 1800;
@@ -531,6 +532,38 @@ async function processQueue() {
   processing = false;
 }
 
+let accessDiag = null;
+
+async function diagnose403() {
+  if (accessDiag && Date.now() - accessDiag.ts < 3600000) return accessDiag.text;
+  let text = "";
+  try {
+    const me = await fetch(`${DISCORD_API}/users/@me`, {
+      headers: { Authorization: `Bot ${config.token}` },
+    });
+    if (me.status === 401) {
+      text = "Token invalide (401) — re-colle le token du bot dans les options.";
+    } else if (me.ok) {
+      const u = await me.json();
+      text = `Token = bot « ${u.username} » (${u.id}).`;
+      const gs = await fetch(`${DISCORD_API}/users/@me/guilds`, {
+        headers: { Authorization: `Bot ${config.token}` },
+      });
+      if (gs.ok) {
+        const guilds = await gs.json().catch(() => []);
+        const present = Array.isArray(guilds) && guilds.some((g) => g.id === GUILD_ID);
+        text += present
+          ? " Bot présent sur le serveur → permissions du salon insuffisantes : ré-invite-le via le bouton « Inviter le bot »."
+          : " Bot ABSENT du serveur « IA terminal » → ce n'est pas le bon bot (Blobot ?) : colle son token, ou invite-le via le bouton.";
+      }
+    }
+  } catch {
+    /* diagnostic indisponible */
+  }
+  accessDiag = { ts: Date.now(), text };
+  return text;
+}
+
 async function tick() {
   const after = lastMessageId ? `&after=${lastMessageId}` : "";
   const res = await fetch(
@@ -538,10 +571,12 @@ async function tick() {
     { headers: { Authorization: `Bot ${config.token}` } }
   );
   if (res.status === 401) throw new Error("Token du bot invalide (401)");
-  if (res.status === 403)
+  if (res.status === 403) {
+    const diag = await diagnose403();
     throw new Error(
-      "Accès refusé au salon (403) — dans les options de l'extension, clique sur « Inviter le bot sur le serveur » puis « Tester l'accès »."
+      `Accès refusé au salon (403). ${diag || "Ré-invite le bot via le bouton « Inviter le bot » des options."}`
     );
+  }
   if (res.status === 429) {
     const data = await res.json().catch(() => ({}));
     await sleep(Math.ceil((data.retry_after ?? 1) * 1000));
@@ -626,6 +661,7 @@ function ensureLoop() {
 function applyConfig(v) {
   config.token = (v?.discordBotToken || "").trim();
   config.enabled = v?.claudeRelayEnabled !== false;
+  accessDiag = null;
   ensureLoop();
 }
 
