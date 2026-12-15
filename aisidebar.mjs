@@ -44,6 +44,11 @@ const QUIET = process.env.QUIET === "1";
 const SESSION_FILE =
   process.env.SESSION_FILE ||
   path.join(os.homedir(), ".config", "aisidebar-bridge", "session.json");
+const BIND = process.env.BIND || "127.0.0.1";
+const BRIDGE_TOKENS = (process.env.BRIDGE_TOKENS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 const LOG = (...a) =>
   process.env.QUIET !== "1" &&
@@ -835,6 +840,17 @@ async function readBody(req) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const p = url.pathname.replace(/\/+$/, "") || "/";
+  if (BRIDGE_TOKENS.length && !p.startsWith("/health")) {
+    const key =
+      req.headers["x-api-key"] ||
+      String(req.headers.authorization || "").replace(/^Bearer\s+/i, "") ||
+      "";
+    if (!BRIDGE_TOKENS.includes(String(key))) {
+      const kind = p.startsWith("/v1/chat") ? "openai" : "anthropic";
+      localError(res, 401, kind, "jeton invalide ou manquant");
+      return;
+    }
+  }
   try {
     if (p === "/health") {
       const model = pickModel(null);
@@ -1193,7 +1209,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, "127.0.0.1", () => {
+server.listen(PORT, BIND, () => {
   LOG(`écoute sur http://127.0.0.1:${PORT}`);
   LOG(`identité extension simulée : ${EXTENSION_ID}`);
   LOG(`modèle par défaut : ${DEFAULT_MODEL}`);

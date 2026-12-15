@@ -230,6 +230,8 @@ du réseau, **avec** `TTYD_CRED=utilisateur:motdepasse` pour protéger la page).
 | `SESSION_FILE`  | `~/.config/aisidebar-bridge/session.json` | Fichier de session (chmod 600) |
 | `TIMEOUT_MS`    | `300000`                        | Timeout d'un appel IA             |
 | `QUIET`         | —                               | `1` pour silencieux               |
+| `BIND`          | `127.0.0.1`                     | Interface d'écoute (ex. `0.0.0.0`) |
+| `BRIDGE_TOKENS` | —                               | Jetons d'accès séparés par des virgules ; si défini, `/v1/*` exige un jeton (header `x-api-key` ou `Authorization: Bearer`) |
 
 La session anonyme est persistée et réutilisée entre les redémarrages ;
 rafraîchie automatiquement (401/403), recréée si nécessaire.
