@@ -175,6 +175,23 @@ ai
 Le disque WebVM est volatile par défaut : au rechargement de la page, la
 session du pont disparaît mais elle se recrée toute seule au premier appel.
 
+## Terminal dans le navigateur (Termux + tmux + ttyd)
+
+Tout tourne dans une session tmux persistante, servie dans le navigateur par
+ttyd : Claude Code survit à la fermeture de l'onglet.
+
+```sh
+pkg install -y ttyd tmux
+~/projets/InfinityAI/ai-web
+```
+
+Puis ouvrir http://127.0.0.1:7681 dans le navigateur. Sur un Chromebook, si
+localhost ne répond pas depuis Chrome, essayer http://100.115.92.2:7681
+(adresse du pont vers le conteneur Android). Détacher : `Ctrl-b` puis `d`.
+Reattacher plus tard : `tmux attach -t ia`. Variables : `AI_TMUX_SESSION`
+(session, défaut `ia`) et `TTYD_PORT` (défaut `7681`). ttyd n'écoute que sur
+127.0.0.1 — rien n'est accessible depuis le réseau.
+
 ## Variables d'environnement (toutes optionnelles)
 
 | Variable        | Défaut                          | Rôle                              |
