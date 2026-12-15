@@ -152,6 +152,29 @@ claude
 
 (Claude Code thinking activé équivaut à `high`.)
 
+## WebVM (Debian dans le navigateur)
+
+Même installation sans Termux ni proot, directement dans
+[WebVM](https://webvm.io) (Debian x86_64 dans le navigateur). Deux
+particularités :
+
+- **Réseau** : WebVM n'a pas d'accès réseau direct — active la connexion
+  (Tailscale) depuis l'interface WebVM avant tout, sinon le pont ne peut
+  joindre aucun serveur.
+- **Node récent** : le `nodejs` des dépôts Debian est trop vieux pour Claude
+  Code ; le script installe node 20 (NodeSource).
+
+```sh
+git clone https://github.com/Jujublob/InfinityAI ~/projets/InfinityAI
+# repo privé : utilisateur GitHub + Personal Access Token comme mot de passe
+cd ~/projets/InfinityAI
+sh install-webvm.sh
+ai
+```
+
+Le disque WebVM est volatile par défaut : au rechargement de la page, la
+session du pont disparaît mais elle se recrée toute seule au premier appel.
+
 ## Variables d'environnement (toutes optionnelles)
 
 | Variable        | Défaut                          | Rôle                              |
