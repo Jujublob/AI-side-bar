@@ -10,10 +10,8 @@ if ! tmux has-session -t "$SESSION" 2>/dev/null; then
   tmux new-session -d -s "$SESSION" "$HOME/projets/InfinityAI/ai"
 fi
 
-AUTH=()
-if [ -n "$TTYD_CRED" ]; then
-  AUTH=(-c "$TTYD_CRED")
-fi
-
 echo "* navigateur : http://$BIND:$PORT   (detacher : Ctrl-b puis d)"
-exec ttyd -i "$BIND" -p "$PORT" "${AUTH[@]}" tmux attach -t "$SESSION"
+if [ -n "$TTYD_CRED" ]; then
+  exec ttyd -i "$BIND" -p "$PORT" -c "$TTYD_CRED" tmux attach -t "$SESSION"
+fi
+exec ttyd -i "$BIND" -p "$PORT" tmux attach -t "$SESSION"
