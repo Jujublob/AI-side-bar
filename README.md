@@ -45,7 +45,9 @@ sh install-termux.sh
 ```
 
 Le script installe node/git/proot-distro dans Termux, Debian en proot,
-node + Claude Code + le wrapper `aiclaude` dans le proot, et le raccourci `ai`.
+node + Claude Code + le wrapper `aiclaude` dans le proot, et les raccourcis
+`ai` / `ai-web` installés dans le PATH Termux (`$PREFIX/bin`), utilisables
+depuis n'importe quel dossier.
 
 **3. Lancer tout** (démarre le pont s'il n'est pas déjà lancé, puis Claude Code) :
 
