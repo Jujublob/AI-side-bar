@@ -152,6 +152,30 @@ claude
 
 (Claude Code thinking activé équivaut à `high`.)
 
+### Tous les modèles de l'extension dans Claude Code
+
+Ce sont les vrais modèles servis par les serveurs de l'extension — le pont
+transmet l'ID exact au serveur (vérifié de bout en bout). Dans Claude Code :
+
+```
+/model openai/gpt-6.2-sol
+```
+
+Liste complète (`node aisidebar.mjs --models` pour la liste à jour) :
+
+```
+openai/gpt-6.2-sol            openai/gpt-6.1-terra          openai/gpt-6-luna
+anthropic/claude-opus-5.5     anthropic/claude-sonnet-5.5   anthropic/claude-haiku-5.5
+google/gemini-4-argon         google/gemini-4-carbon        google/gemini-3.8-flash
+google/gemini-3.5-flash-lite  x-ai/grok-4.7                 x-ai/grok-4.6
+x-ai/grok-4.5                 moonshotai/kimi-k3.1-pro      moonshotai/kimi-k3
+deepseek/deepseek-v4-pro-0813 deepseek/deepseek-v4.1-flash-1017
+```
+
+Un ID inconnu retombe automatiquement sur un modèle Claude. Astuce : garder
+`ANTHROPIC_SMALL_FAST_MODEL=anthropic/claude-haiku-5.5` — les tâches de fond
+(titres, résumés) restent rapides et gratuites quel que soit le modèle choisi.
+
 ## WebVM (Debian dans le navigateur)
 
 Même installation sans Termux ni proot, directement dans
