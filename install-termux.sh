@@ -19,9 +19,9 @@ npm install -g @anthropic-ai/claude-code
 install -m 755 /data/data/com.termux/files/home/projets/InfinityAI/aiclaude.sh /usr/local/bin/aiclaude
 aiclaude --version'
 
-echo "== 4/4 — raccourci ai (pont + Claude Code en une commande)"
-mkdir -p "$HOME/bin"
-install -m 755 ai "$HOME/bin/ai"
+echo "== 4/4 — raccourcis ai et ai-web (installés dans le PATH Termux)"
+install -m 755 ai "$PREFIX/bin/ai"
+install -m 755 ai-web "$PREFIX/bin/ai-web"
 
 echo
 echo "Terminé. Tape :  ai"
