@@ -3,11 +3,17 @@
 set -e
 SESSION="${AI_TMUX_SESSION:-ia}"
 PORT="${TTYD_PORT:-7681}"
+BIND="${TTYD_BIND:-127.0.0.1}"
 
 if ! tmux has-session -t "$SESSION" 2>/dev/null; then
   echo "* session tmux '$SESSION' : pont + Claude Code"
   tmux new-session -d -s "$SESSION" "$HOME/projets/InfinityAI/ai"
 fi
 
-echo "* navigateur : http://127.0.0.1:$PORT   (detacher : Ctrl-b puis d)"
-exec ttyd -i 127.0.0.1 -p "$PORT" tmux attach -t "$SESSION"
+AUTH=()
+if [ -n "$TTYD_CRED" ]; then
+  AUTH=(-c "$TTYD_CRED")
+fi
+
+echo "* navigateur : http://$BIND:$PORT   (detacher : Ctrl-b puis d)"
+exec ttyd -i "$BIND" -p "$PORT" "${AUTH[@]}" tmux attach -t "$SESSION"

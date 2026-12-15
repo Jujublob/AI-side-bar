@@ -189,8 +189,9 @@ Puis ouvrir http://127.0.0.1:7681 dans le navigateur. Sur un Chromebook, si
 localhost ne répond pas depuis Chrome, essayer http://100.115.92.2:7681
 (adresse du pont vers le conteneur Android). Détacher : `Ctrl-b` puis `d`.
 Reattacher plus tard : `tmux attach -t ia`. Variables : `AI_TMUX_SESSION`
-(session, défaut `ia`) et `TTYD_PORT` (défaut `7681`). ttyd n'écoute que sur
-127.0.0.1 — rien n'est accessible depuis le réseau.
+(session, défaut `ia`), `TTYD_PORT` (défaut `7681`), `TTYD_BIND` (interface,
+défaut `127.0.0.1` — mettre `0.0.0.0` pour un accès depuis un autre appareil
+du réseau, **avec** `TTYD_CRED=utilisateur:motdepasse` pour protéger la page).
 
 ## Variables d'environnement (toutes optionnelles)
 
