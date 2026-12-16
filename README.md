@@ -45,27 +45,35 @@ sh install-termux.sh
 ```
 
 Le script installe node/git/proot-distro dans Termux, Debian en proot,
-node + Claude Code + le wrapper `aiclaude` dans le proot, et les raccourcis
-`ai` / `ai-web` installés dans le PATH Termux (`$PREFIX/bin`), utilisables
-depuis n'importe quel dossier.
+node + Claude Code + Codex CLI + les wrappers `aiclaude`/`aivibe`/`aicodex`
+dans le proot, et les raccourcis `ai`, `ia` et `ai-web` installés dans le PATH
+Termux (`$PREFIX/bin`), utilisables depuis n'importe quel dossier.
 
-**3. Lancer tout** (démarre le pont s'il n'est pas déjà lancé, puis Claude Code) :
+**3. Lancer tout** (démarre le pont s'il n'est pas déjà lancé, puis l'IA choisie) :
 
 ```sh
-ai
+ai                # Claude Code (défaut)
+ai claude         # Claude Code (pareil)
+ai mistral        # Vibe Code (Mistral)
+ai codex          # Codex CLI (OpenAI)
+ia claude         # alias : ia = ai (ia mistral, ia codex...)
 ```
 
-Arguments passés à Claude Code, ex. : `ai --resume <id-de-session>`.
+Le dossier de départ : celui d'où tu lances la commande (s'il est visible
+depuis le proot), sinon la racine Termux (`/data/data/com.termux/files/home`).
+
+Arguments passés à l'IA choisie, ex. : `ai claude --resume <id-de-session>`.
 
 Log du pont : `~/.aisidebar.log` — session du pont :
 `~/.config/aisidebar-bridge/session.json`.
 
 ## Avec Vibe Code (Mistral)
 
-Dans `~/.vibe/config.toml` :
+Lanceur : `ai mistral` (ou `ia mistral`) — le wrapper `aivibe` crée la config
+au premier lancement si `~/.vibe/config.toml` n'existe pas encore :
 
 ```toml
-active_model = "aisidebar-sonnet"
+active_model = "anthropic/claude-sonnet-5.5"
 
 [[providers]]
 name = "aisidebar"
@@ -85,6 +93,16 @@ Puis :
 export AISIDEBAR_KEY=local
 vibe
 ```
+
+## Avec Codex CLI (OpenAI)
+
+Lanceur : `ai codex` (ou `ia codex`) — le wrapper `aicodex` crée
+`~/.codex/config.toml` au premier lancement (provider `aisidebar` pointant vers
+`http://127.0.0.1:8789/v1`, API chat, modèle de départ `openai/gpt-6.2-sol`).
+Change de modèle dans Codex avec `/model` (tous les modèles du pont marchent).
+
+Codex n'est pas installé ? Dans le proot :
+`npm install -g @openai/codex` (fait automatiquement par `install-termux.sh`).
 
 ## Choisir un modèle (les 17 disponibles)
 

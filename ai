@@ -1,9 +1,41 @@
 #!/data/data/com.termux/files/usr/bin/sh
+# ai — pont AI Sidebar + l'IA de ton choix dans le proot Debian.
+#   ai                → Claude Code (défaut)
+#   ai claude         → Claude Code
+#   ai mistral        → Vibe Code (Mistral)
+#   ai codex          → Codex CLI (OpenAI)
+#   ia ...            → alias de ai (ia claude, ia mistral, ia codex)
+# Dossier de départ : celui d'où tu lances la commande (s'il est visible depuis
+# le proot), sinon la racine Termux (/data/data/com.termux/files/home).
 set -e
+
+DIR="$(pwd)"
+case "$DIR" in
+  /data/data/com.termux/*|/storage/*|/sdcard/*) ;;
+  *) DIR="/data/data/com.termux/files/home" ;;
+esac
+
 cd "$HOME/projets/InfinityAI"
 if ! curl -s http://127.0.0.1:8789/health > /dev/null; then
   echo "* démarrage du pont..."
   nohup node aisidebar.mjs > "$HOME/.aisidebar.log" 2>&1 &
   sleep 3
 fi
-exec proot-distro login debian -- aiclaude "$@"
+
+BIN=aiclaude
+case "${1:-}" in
+  claude|claude-code) shift ;;
+  mistral|vibe) BIN=aivibe; shift ;;
+  codex) BIN=aicodex; shift ;;
+  -h|--help)
+    echo "usage : ai [claude|mistral|codex] [arguments...]"
+    echo "  ai               Claude Code (défaut)"
+    echo "  ai mistral       Vibe Code (Mistral)"
+    echo "  ai codex         Codex CLI (OpenAI)"
+    echo "alias : ia (ia claude, ia mistral, ia codex)"
+    exit 0 ;;
+esac
+
+exec proot-distro login debian -- env AI_CWD="$DIR" sh -c \
+  'cd "$AI_CWD" 2>/dev/null || cd /data/data/com.termux/files/home
+exec "$0" "$@"' "$BIN" "$@"
