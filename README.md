@@ -219,6 +219,53 @@ Reattacher plus tard : `tmux attach -t ia`. Variables : `AI_TMUX_SESSION`
 défaut `127.0.0.1` — mettre `0.0.0.0` pour un accès depuis un autre appareil
 du réseau, **avec** `TTYD_CRED=utilisateur:motdepasse` pour protéger la page).
 
+## Hébergé sur Cloudflare Workers (pour partager avec des amis sans donner le code)
+
+Le même pont tourne sur Cloudflare Workers (plan gratuit, pas de carte bancaire,
+jamais d'endormissement). Le code ne quitte que vers TON compte Cloudflare :
+tes amis reçoivent une URL + un jeton, jamais le code.
+
+Fichiers : `worker.js` (le pont adapté au runtime Workers), `wrangler.toml`.
+
+Déploiement (dans le proot, Node requis) :
+
+1. Créer le namespace KV et noter l'id affiché :
+   `npx wrangler kv namespace create KV`
+2. Remplacer l'id placeholder dans `wrangler.toml` (`[[kv_namespaces]]`).
+3. Définir les jetons (secrets, jamais dans le repo) :
+   - `npx wrangler secret put BRIDGE_TOKENS` → `jetonAmi1,jetonAmi2`
+   - `npx wrangler secret put BRIDGE_TOKENS_ADMIN` (optionnel) → jeton sans limite de débit
+4. `npx wrangler login` (ouvre un navigateur), puis `npx wrangler deploy`.
+5. Tester : `curl https://aisidebar-bridge.<sous-domaine>.workers.dev/health`
+
+Comportement spécifique à la version Workers :
+
+- Session anonyme et liste des modèles persistées dans **KV** (au lieu de
+  `session.json`) ; rafraîchissement auto identique.
+- Le WebSocket billing (présence « en ligne » exigée par le serveur chat) est
+  ouvert **pendant chaque appel chat** puis refermé — Workers ne garde pas de
+  processus vivant entre les requêtes. La liste des modèles est récupérée via le
+  même WS puis mise en cache 12 h ; repli sur une liste en dur si le WS échoue.
+- **Gate jetons** : `BRIDGE_TOKENS` (401 sans bon jeton), `/health` et `/` ouverts.
+  Jeton via `Authorization: Bearer <jeton>` ou `x-api-key`.
+- **Limite anti-abus** : `RATE_PER_SEC` (défaut 1) requêtes/seconde **par jeton**,
+  429 au-delà — comptées exactement par un Durable Object SQLite (`RateLimiter`,
+  inclus au plan gratuit). Les jetons `BRIDGE_TOKENS_ADMIN` passent sans limite.
+- Limites du plan gratuit Workers : 100 000 requêtes/jour, 10 ms CPU/requête —
+  largement suffisant pour quelques utilisateurs.
+
+Config d'un ami (Claude Code, n'importe quel terminal) :
+
+```bash
+export ANTHROPIC_BASE_URL=https://aisidebar-bridge.<sous-domaine>.workers.dev
+export ANTHROPIC_AUTH_TOKEN=son-jeton
+export ANTHROPIC_MODEL=anthropic/claude-sonnet-5.5
+claude
+```
+
+Test local du worker avec les mocks : `wrangler dev -c wrangler.test.toml
+--port 8791 --local` (mocks sur le port 9920, cf. archives des tests).
+
 ## Variables d'environnement (toutes optionnelles)
 
 | Variable        | Défaut                          | Rôle                              |

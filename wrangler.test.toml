@@ -1,0 +1,26 @@
+# Config de TEST locale : upstreams remplacés par les mocks (jamais déployer avec ce fichier)
+name = "aisidebar-bridge-test"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[vars]
+AUTH_BASE = "http://127.0.0.1:9920"
+CHAT_BASE = "http://127.0.0.1:9920"
+WS_BASE = "http://127.0.0.1:9920"
+DEFAULT_MODEL = "anthropic/claude-sonnet-5.5"
+EXTENSION_ID = "caeogdckpklcgibfiemagcabnhnacehg"
+RATE_PER_SEC = "1"
+TIMEOUT_MS = "300000"
+
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimiter"]
+
+[[kv_namespaces]]
+binding = "KV"
+id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
