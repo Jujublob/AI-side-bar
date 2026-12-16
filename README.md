@@ -59,8 +59,8 @@ ai codex          # Codex CLI (OpenAI)
 ia claude         # alias : ia = ai (ia mistral, ia codex...)
 ```
 
-Le dossier de départ : celui d'où tu lances la commande (s'il est visible
-depuis le proot), sinon la racine Termux (`/data/data/com.termux/files/home`).
+Le dossier de départ : toujours la racine Termux (`/data/data/com.termux/files/home`).
+Pour partir d'un autre dossier : `AI_DIR=/chemin ai claude`.
 
 Arguments passés à l'IA choisie, ex. : `ai claude --resume <id-de-session>`.
 
