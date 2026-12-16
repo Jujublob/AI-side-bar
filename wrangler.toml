@@ -1,0 +1,30 @@
+# Pont aisidebar sur Cloudflare Workers (plan gratuit).
+# Secrets à définir APRÈS déploiement (jamais dans ce fichier) :
+#   npx wrangler secret put BRIDGE_TOKENS        # "jetonAmi1,jetonAmi2"
+#   npx wrangler secret put BRIDGE_TOKENS_ADMIN  # optionnel : jetons sans limite de débit
+name = "aisidebar-bridge"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[vars]
+AUTH_BASE = "https://auth.aisidebar.pro"
+CHAT_BASE = "https://chat.aisidebar.pro"
+WS_BASE = "wss://billing.aisidebar.pro"
+DEFAULT_MODEL = "anthropic/claude-sonnet-5.5"
+EXTENSION_ID = "caeogdckpklcgibfiemagcabnhnacehg"
+RATE_PER_SEC = "1"
+TIMEOUT_MS = "300000"
+
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimiter"]
+
+[[kv_namespaces]]
+binding = "KV"
+# Remplacer par l'id affiché par : npx wrangler kv namespace create KV
+id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
