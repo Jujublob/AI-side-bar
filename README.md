@@ -174,14 +174,13 @@ claude
 
 ### Tous les modèles de l'extension dans Claude Code
 
-Ce sont les vrais modèles servis par les serveurs de l'extension — le pont
-transmet l'ID exact au serveur (vérifié de bout en bout). Dans Claude Code :
+Depuis `aiclaude.sh` (donc `ai claude`), c'est **automatique** : le sélecteur
+`/model` de Claude Code est rempli avec les vrais modèles servis par le pont
+(réglage `modelPicker` de `~/.claude/settings.json`, régénéré à chaque
+lancement). Ouvre `/model` et choisis ; tu peux aussi taper directement
+`/model openai/gpt-6.2-sol`.
 
-```
-/model openai/gpt-6.2-sol
-```
-
-Liste complète (`node aisidebar.mjs --models` pour la liste à jour) :
+Les 17 modèles (liste à jour : `node aisidebar.mjs --models`) :
 
 ```
 openai/gpt-6.2-sol            openai/gpt-6.1-terra          openai/gpt-6-luna

@@ -21,6 +21,7 @@ R=/data/data/com.termux/files/home/projets/InfinityAI
 install -m 755 $R/aiclaude.sh /usr/local/bin/aiclaude
 install -m 755 $R/aivibe.sh /usr/local/bin/aivibe
 install -m 755 $R/aicodex.sh /usr/local/bin/aicodex
+install -m 755 $R/cc-model-picker.js /usr/local/bin/cc-model-picker.js
 aiclaude --version'
 
 echo "== 4/4 — raccourcis ai, ia et ai-web (installés dans le PATH Termux)"
