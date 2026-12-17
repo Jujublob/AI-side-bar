@@ -8,6 +8,7 @@
 //   POST /v1/messages              (compatible Anthropic  — Claude Code)
 //   POST /v1/messages/count_tokens (compatible Anthropic)
 //   POST /v1/chat/completions      (compatible OpenAI     — Mistral CLI et autres)
+//   POST /v1/responses             (compatible Responses  — Codex CLI, stream et non-stream)
 //   GET  /v1/models                (liste des modèles réels, format OpenAI)
 //   GET  /health
 // Flags : --models (liste), --print-config (génère ~/.vibe/config.toml complet)
@@ -767,6 +768,98 @@ function sse(res, event, data) {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
+// ---------- OpenAI Responses API (/v1/responses — Codex CLI) ----------
+
+function responsesContentText(content) {
+  if (content == null) return "";
+  if (typeof content === "string") return content.trim();
+  if (Array.isArray(content))
+    return content
+      .filter(
+        (part) =>
+          (part?.type === "input_text" ||
+            part?.type === "output_text" ||
+            part?.type === "text") &&
+          typeof part.text === "string"
+      )
+      .map((part) => part.text)
+      .join("\n")
+      .trim();
+  if (typeof content === "object" && typeof content.text === "string")
+    return content.text.trim();
+  return "";
+}
+
+// entrée Responses (string | items) -> {system, msgs} au format interne OpenAI.
+// items gérés : message, function_call, function_call_output ; le reste (reasoning,
+// item_reference...) est ignoré — Codex renvoie l'historique complet à chaque tour.
+function responsesToInternal(b) {
+  const items = Array.isArray(b.input)
+    ? b.input
+    : typeof b.input === "string"
+      ? [{ type: "message", role: "user", content: b.input }]
+      : [];
+  const callNames = new Map();
+  for (const it of items)
+    if (it?.type === "function_call" && it.call_id)
+      callNames.set(it.call_id, it.name ?? "inconnu");
+  let system = typeof b.instructions === "string" ? b.instructions.trim() : "";
+  const msgs = [];
+  for (const it of items) {
+    if (it?.type === "message") {
+      const text = responsesContentText(it.content);
+      if (!text) continue;
+      if (it.role === "system" || it.role === "developer")
+        system = system ? `${system}\n\n${text}` : text;
+      else
+        msgs.push({
+          role: it.role === "assistant" ? "assistant" : "user",
+          content: text,
+        });
+    } else if (it?.type === "function_call") {
+      msgs.push({
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: it.call_id ?? `call_${crypto.randomBytes(8).toString("hex")}`,
+            type: "function",
+            function: {
+              name: it.name ?? "inconnu",
+              arguments:
+                typeof it.arguments === "string"
+                  ? it.arguments
+                  : JSON.stringify(it.arguments ?? {}),
+            },
+          },
+        ],
+      });
+    } else if (it?.type === "function_call_output") {
+      msgs.push({
+        role: "tool",
+        tool_call_id: it.call_id,
+        name: callNames.get(it.call_id) ?? "inconnu",
+        content:
+          typeof it.output === "string" ? it.output : JSON.stringify(it.output ?? ""),
+      });
+    }
+  }
+  return { system, msgs };
+}
+
+function responsesTools(b) {
+  return (Array.isArray(b.tools) ? b.tools : [])
+    .filter((t) => t?.type === "function")
+    .map((t) => ({
+      type: "function",
+      function: {
+        name: t.name ?? "inconnu",
+        description: t.description ?? "",
+        parameters: t.parameters ?? { type: "object", properties: {} },
+      },
+    }));
+}
+
 function sseRaw(res, data) {
   res.write(`data: ${JSON.stringify(data)}\n\n`);
 }
@@ -1159,6 +1252,194 @@ const server = http.createServer(async (req, res) => {
         );
         LOG(`openai ${model} — ${raw.length} car`);
       }
+      return;
+    }
+
+    if (p === "/v1/responses") {
+      const b = JSON.parse((await readBody(req)) || "{}");
+      const { system, msgs } = responsesToInternal(b);
+      const chatTools = responsesTools(b);
+      const hasTools = chatTools.length > 0;
+      let fullSystem = system;
+      if (hasTools)
+        fullSystem = `${fullSystem ? fullSystem + "\n\n" : ""}${toolsDirective(chatTools)}`;
+      const conv = toConversation(fullSystem || undefined, msgs);
+      if (!conv.length) return localError(res, 400, "openai", "aucun contenu texte");
+      if (hasTools) anchorToolReminder(conv);
+      const body = toApiBody(conv, b.model, b.reasoning_effort);
+      const rid = `resp_${crypto.randomBytes(12).toString("hex")}`;
+      const model = body.model;
+      const tin = conv.reduce((n, m) => n + roughTokens(m.text), 0);
+      const usage = (tout) => ({
+        input_tokens: tin,
+        output_tokens: tout,
+        total_tokens: tin + tout,
+      });
+      const messageItem = (text, status) => ({
+        type: "message",
+        id: `msg_${crypto.randomBytes(12).toString("hex")}`,
+        role: "assistant",
+        status,
+        content: [{ type: "output_text", text, annotations: [] }],
+      });
+      const callItem = (c, status) => ({
+        type: "function_call",
+        id: `fc_${crypto.randomBytes(8).toString("hex")}`,
+        call_id: `call_${crypto.randomBytes(8).toString("hex")}`,
+        name: c.name,
+        arguments: c.arguments,
+        status,
+      });
+      if (b.stream) {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        let seq = 0;
+        let outIdx = 0;
+        const send = (event, data) =>
+          sse(res, event, { ...data, sequence_number: seq++ });
+        const inProgress = () => ({
+          id: rid,
+          object: "response",
+          created_at: Math.floor(Date.now() / 1000),
+          status: "in_progress",
+          model,
+          output: [],
+        });
+        send("response.created", { response: inProgress() });
+        send("response.in_progress", { response: inProgress() });
+        let tout = 0;
+        let text = "";
+        let calls = [];
+        let msgItem = null;
+        let msgId = null;
+        const beginMessage = () => {
+          msgItem = messageItem("", "in_progress");
+          msgId = msgItem.id;
+          send("response.output_item.added", { output_index: outIdx, item: msgItem });
+          send("response.content_part.added", {
+            item_id: msgId,
+            output_index: outIdx,
+            content_index: 0,
+            part: { type: "output_text", text: "", annotations: [] },
+          });
+        };
+        const sendTextDelta = (d) => {
+          if (!msgItem) beginMessage();
+          send("response.output_text.delta", {
+            item_id: msgId,
+            output_index: outIdx,
+            content_index: 0,
+            delta: d,
+          });
+        };
+        if (hasTools) {
+          const filt = new ToolStream();
+          await chat(body, (d) => {
+            tout += roughTokens(d);
+            filt.push(d);
+            const out = filt.flush();
+            if (out) {
+              text += out;
+              sendTextDelta(out);
+            }
+          });
+          const end = filt.end();
+          calls = end.calls;
+          if (end.text) {
+            text += end.text;
+            sendTextDelta(end.text);
+          }
+        } else {
+          await chat(body, (d) => {
+            tout += roughTokens(d);
+            text += d;
+            sendTextDelta(d);
+          });
+        }
+        const finalOutput = [];
+        if (text.trim()) {
+          send("response.output_text.done", {
+            item_id: msgId,
+            output_index: outIdx,
+            content_index: 0,
+            text,
+          });
+          const donePart = { type: "output_text", text, annotations: [] };
+          send("response.content_part.done", {
+            item_id: msgId,
+            output_index: outIdx,
+            content_index: 0,
+            part: donePart,
+          });
+          const doneItem = messageItem(text, "completed");
+          doneItem.id = msgId;
+          send("response.output_item.done", { output_index: outIdx, item: doneItem });
+          finalOutput.push(doneItem);
+          outIdx++;
+        }
+        for (const c of calls) {
+          const item = callItem(c, "in_progress");
+          item.arguments = "";
+          send("response.output_item.added", { output_index: outIdx, item });
+          send("response.function_call_arguments.delta", {
+            item_id: item.id,
+            output_index: outIdx,
+            delta: c.arguments,
+          });
+          send("response.function_call_arguments.done", {
+            item_id: item.id,
+            output_index: outIdx,
+            arguments: c.arguments,
+          });
+          const doneItem = callItem(c, "completed");
+          doneItem.id = item.id;
+          send("response.output_item.done", { output_index: outIdx, item: doneItem });
+          finalOutput.push(doneItem);
+          outIdx++;
+        }
+        send("response.completed", {
+          response: {
+            id: rid,
+            object: "response",
+            created_at: Math.floor(Date.now() / 1000),
+            status: "completed",
+            model,
+            output: finalOutput,
+            usage: usage(tout),
+          },
+        });
+        res.end();
+        LOG(
+          `responses ${model} — réponse streamée` +
+            (calls.length ? ` (${calls.length} appel(s) d'outil)` : "")
+        );
+        return;
+      }
+      const raw = await chat(body, null);
+      const { text, calls } = stripToolBlocks(raw);
+      const tout = roughTokens(raw);
+      const output = [];
+      if (text.trim()) output.push(messageItem(text.trim(), "completed"));
+      for (const c of calls) output.push(callItem(c, "completed"));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          id: rid,
+          object: "response",
+          created_at: Math.floor(Date.now() / 1000),
+          status: "completed",
+          model,
+          output,
+          usage: usage(tout),
+        })
+      );
+      LOG(
+        `responses ${model} — ${raw.length} car` +
+          (calls.length ? ` (${calls.length} appel(s) d'outil)` : "")
+      );
       return;
     }
 
