@@ -20,18 +20,37 @@ warn() { echo "(!) $*"; }
 
 echo "== 1/7 — dépôts Termux à jour"
 pkg update -y || true
-if ! pkg show glibc-repo > /dev/null 2>&1; then
-  warn "paquet glibc-repo introuvable : ton miroir est en retard (ex. termux.net)."
-  echo "* bascule vers le miroir officiel packages.termux.dev (l'ancien est sauvegardé)"
-  mkdir -p "$PREFIX/etc/apt"
+if ! pkg show codex > /dev/null 2>&1 || ! pkg show glibc-repo > /dev/null 2>&1; then
+  warn "miroir incomplet (codex/glibc-repo absents — ex. termux.net) : bascule vers l'officiel"
+  echo "* packages.termux.dev (l'ancien est sauvegardé)"
+  mkdir -p "$PREFIX/etc/apt" "$PREFIX/etc/apt/sources.list.d"
   [ -f "$PREFIX/etc/apt/sources.list" ] && \
     cp "$PREFIX/etc/apt/sources.list" "$PREFIX/etc/apt/sources.list.ai-backup"
   echo "deb https://packages.termux.dev/apt/termux-main stable main" \
     > "$PREFIX/etc/apt/sources.list"
+  for f in "$PREFIX"/etc/apt/sources.list.d/*; do
+    [ -f "$f" ] || continue
+    grep -q "termux.net" "$f" && sed -i.ai-backup '/termux.net/ s/^/# désactivé par install-termux : /' "$f"
+  done
   pkg update -y || true
-  pkg show glibc-repo > /dev/null 2>&1 || \
-    warn "toujours pas de glibc-repo — Claude Code natif sera sauté (repli npm)."
 fi
+apt_get_log="$PREFIX/tmp/apt-update.log"
+apt-get update -y > "$apt_get_log" 2>&1 || true
+if grep -qE "NO_PUBKEY|not signed|signature verification failed" "$apt_get_log"; then
+  echo "* clé GPG du dépôt inconnue : installation du trousseau officiel (amorce la pompe)"
+  kdeb="$(curl -fsSL "https://packages.termux.dev/apt/termux-main/pool/main/t/termux-keyring/" \
+    | grep -o 'termux-keyring_[^"]*_all\.deb' | sort -V | tail -1)"
+  if [ -n "$kdeb" ] && curl -fsSL -o "$PREFIX/tmp/keyring.deb" \
+      "https://packages.termux.dev/apt/termux-main/pool/main/t/termux-keyring/$kdeb"; then
+    dpkg -i "$PREFIX/tmp/keyring.deb"
+    apt-get update -y || true
+    grep -qE "NO_PUBKEY|not signed" "$apt_get_log" && warn "vérifie la sortie ci-dessus"
+  else
+    warn "trousseau pas récupérable — relance le script, ou lance : termux-change-repo"
+  fi
+fi
+pkg show codex > /dev/null 2>&1 && pkg show glibc-repo > /dev/null 2>&1 \
+  || warn "le dépôt officiel reste inaccessible : codex et Claude natif seront sautés"
 
 echo "== 2/7 — paquets Termux de base"
 pkg_install nodejs git curl ripgrep jq tar gzip openssl-tool tmux ttyd python uv || \
@@ -46,6 +65,9 @@ fi
 
 echo "== 4/7 — Vibe Code (Mistral) via uv"
 if command -v uv > /dev/null 2>&1; then
+  echo "* installation de rust pour compiler les dépendances de vibe (pydantic-core)"
+  pkg_install rust binutils || warn "rust pas installable — le build de vibe va probablement échouer"
+  echo "* build de vibe (10-20 min de compilation la première fois, c'est normal)"
   export UV_TOOL_BIN_DIR="$PREFIX/bin"
   uv tool install --force --python "$PREFIX/bin/python3" mistral-vibe || \
     warn "vibe pas installé — relance le script, ou : uv tool install --python $PREFIX/bin/python3 mistral-vibe"
@@ -163,7 +185,8 @@ fi
 if [ -z "$claude_ok" ]; then
   echo "* installation de Claude Code via npm (ça marche sur ton appareil)"
   rm -f "$PREFIX/bin/claude"
-  if DISABLE_AUTOUPDATER=1 npm install -g @anthropic-ai/claude-code \
+  npm config set allow-scripts=@anthropic-ai/claude-code --location=user 2>/dev/null || true
+  if DISABLE_AUTOUPDATER=1 npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code \
      && out="$(timeout 120 claude --version 2>&1)"; then
     echo "  claude --version -> $out"; claude_ok=npm
   elif DISABLE_AUTOUPDATER=1 npm install -g --force "@anthropic-ai/claude-code@$CLAUDE_LEGACY_VERSION" \
