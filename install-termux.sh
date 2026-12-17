@@ -28,9 +28,13 @@ if ! pkg show codex > /dev/null 2>&1 || ! pkg show glibc-repo > /dev/null 2>&1; 
     cp "$PREFIX/etc/apt/sources.list" "$PREFIX/etc/apt/sources.list.ai-backup"
   echo "deb https://packages.termux.dev/apt/termux-main stable main" \
     > "$PREFIX/etc/apt/sources.list"
-  for f in "$PREFIX"/etc/apt/sources.list.d/*; do
+  for f in "$PREFIX"/etc/apt/sources.list.d/*.sources; do
     [ -f "$f" ] || continue
-    grep -q "termux.net" "$f" && sed -i.ai-backup '/termux.net/ s/^/# désactivé par install-termux : /' "$f"
+    grep -q "termux.net\|désactivé par install-termux" "$f" && mv "$f" "$f.ai-backup"
+  done
+  for f in "$PREFIX"/etc/apt/sources.list.d/*.list; do
+    [ -f "$f" ] || continue
+    grep -q "termux.net" "$f" && sed -i.ai-backup '/termux\.net/ s/^/# désactivé par install-termux : /' "$f"
   done
   pkg update -y || true
 fi
