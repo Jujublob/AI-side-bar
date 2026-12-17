@@ -56,7 +56,9 @@ fi
 pkg show codex > /dev/null 2>&1 && pkg show glibc-repo > /dev/null 2>&1 \
   || warn "le dépôt officiel reste inaccessible : codex et Claude natif seront sautés"
 
-echo "== 2/7 — paquets Termux de base"
+echo "== 2/7 — mise à jour complète + paquets de base"
+pkg upgrade -y -o Dpkg::Options::=--force-confnew || \
+  warn "mise à jour complète ratée — si node râle sur une lib (.so), relance le script"
 pkg_install nodejs git curl ripgrep jq tar gzip openssl-tool tmux ttyd python uv || \
   warn "des paquets de base ont échoué — le script continue."
 
@@ -72,6 +74,11 @@ if command -v uv > /dev/null 2>&1; then
   echo "* installation de rust pour compiler les dépendances de vibe (pydantic-core)"
   pkg_install rust binutils || warn "rust pas installable — le build de vibe va probablement échouer"
   echo "* build de vibe (10-20 min de compilation la première fois, c'est normal)"
+  echo "* parallélisme limité : Android tue les processes gourmands (signal 9)"
+  export UV_CONCURRENT_BUILDS=2
+  export UV_CONCURRENT_DOWNLOADS=4
+  export CARGO_BUILD_JOBS=2
+  export MAKEFLAGS="-j2"
   export UV_TOOL_BIN_DIR="$PREFIX/bin"
   uv tool install --force --python "$PREFIX/bin/python3" mistral-vibe || \
     warn "vibe pas installé — relance le script, ou : uv tool install --python $PREFIX/bin/python3 mistral-vibe"
