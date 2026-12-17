@@ -98,8 +98,15 @@ vibe
 
 Lanceur : `ai codex` (ou `ia codex`) — le wrapper `aicodex` crée
 `~/.codex/config.toml` au premier lancement (provider `aisidebar` pointant vers
-`http://127.0.0.1:8789/v1`, API chat, modèle de départ `openai/gpt-6.2-sol`).
+`http://127.0.0.1:8789/v1`, API **responses**, modèle de départ
+`openai/gpt-6.2-sol`). Si une ancienne config contient encore `wire_api = "chat"`
+(supprimé par OpenAI, discussion #7782), `aicodex` la répare automatiquement.
 Change de modèle dans Codex avec `/model` (tous les modèles du pont marchent).
+
+Le pont expose l'API OpenAI **Responses** (`POST /v1/responses`, stream et
+non-stream, tool calls compris) — testée par `test-responses.mjs`
+(26 checks, amont simulé, sans réseau) et validée en direct contre un vrai
+modèle.
 
 Codex n'est pas installé ? Dans le proot :
 `npm install -g @openai/codex` (fait automatiquement par `install-termux.sh`).
