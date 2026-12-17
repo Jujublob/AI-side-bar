@@ -44,10 +44,12 @@ cd ~/projets/InfinityAI
 sh install-termux.sh
 ```
 
-Le script installe node/git/proot-distro dans Termux, Debian en proot,
-node + Claude Code + Codex CLI + les wrappers `aiclaude`/`aivibe`/`aicodex`
-dans le proot, et les raccourcis `ai`, `ia` et `ai-web` installés dans le PATH
-Termux (`$PREFIX/bin`), utilisables depuis n'importe quel dossier.
+Le script installe tout en **100 % natif Termux, sans proot ni Debian** :
+node/git/ripgrep, Claude Code (binaire officiel glibc fait tourner par
+glibc-runner + patchelf), Codex CLI (paquet Termux officiel), Vibe (via `uv`),
+les wrappers `aiclaude`/`aivibe`/`aicodex` et les raccourcis `ai`, `ia` et
+`ai-web` dans le PATH Termux (`$PREFIX/bin`), utilisables depuis n'importe quel
+dossier. Relancer le script = mettre à jour.
 
 **3. Lancer tout** (démarre le pont s'il n'est pas déjà lancé, puis l'IA choisie) :
 
@@ -108,8 +110,8 @@ non-stream, tool calls compris) — testée par `test-responses.mjs`
 (26 checks, amont simulé, sans réseau) et validée en direct contre un vrai
 modèle.
 
-Codex n'est pas installé ? Dans le proot :
-`npm install -g @openai/codex` (fait automatiquement par `install-termux.sh`).
+Codex n'est pas installé ? `pkg install codex` (paquet Termux officiel, compilé
+pour Android — fait automatiquement par `install-termux.sh`).
 
 ## Choisir un modèle (les 17 disponibles)
 
@@ -153,15 +155,16 @@ fichiers via le pont.
 config et ce script. Les mises à jour de vibe ne cassent rien — c'est justement
 pour ça qu'on ne modifie pas le programme.
 
-## Avoir un vibe récent (3.x) dans Debian proot
+## Avoir un vibe récent (3.x), 100 % natif
 
-`pip install mistral-vibe` échoue sur Termux direct (pas de rouilles aarch64
-android), mais **réussit dans Debian proot** avec Rust :
+`pip install mistral-vibe` échoue sur Termux direct (wheels aarch64 android),
+mais **`uv` le fait très bien** — avec le `uv` patché Android si besoin (le
+script `install-termux.sh` fait tout ça automatiquement) :
 
 ```sh
-proot-distro login debian
-apt update && apt install -y python3-pip rustc cargo build-essential python3-dev pkg-config
-pip install mistral-vibe --break-system-packages
+pkg install python uv   # sinon : le deb communautaire uv-termux-fix
+export UV_TOOL_BIN_DIR="$PREFIX/bin"
+uv tool install --python "$PREFIX/bin/python3" mistral-vibe
 vibe --version
 ```
 
@@ -251,7 +254,7 @@ tes amis reçoivent une URL + un jeton, jamais le code.
 
 Fichiers : `worker.js` (le pont adapté au runtime Workers), `wrangler.toml`.
 
-Déploiement (dans le proot, Node requis) :
+Déploiement (Node requis) :
 
 1. Créer le namespace KV et noter l'id affiché :
    `npx wrangler kv namespace create KV`
