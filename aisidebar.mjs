@@ -106,6 +106,7 @@ async function postJson(url, body) {
     method: "POST",
     headers: extHeaders(),
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30000),
   });
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   return res.json();
@@ -163,10 +164,12 @@ async function ensureSession(force = false) {
   return sessionLock;
 }
 
-function authHeaders() {
+function authHeaders(s) {
+  if (!s || !s.access_token || !s.user_id)
+    throw new Error("session indisponible — redémarre le pont");
   return extHeaders({
-    Authorization: `Bearer ${session.access_token}`,
-    "x-app-user-id": session.user_id,
+    Authorization: `Bearer ${s.access_token}`,
+    "x-app-user-id": s.user_id,
   });
 }
 
@@ -483,10 +486,10 @@ function normalizeEffort(requested, modelId) {
 // ---------- appel chat (SSE) ----------
 
 async function chatOnce(body, onDelta) {
-  await ensureSession();
+  const s = await ensureSession();
   const res = await fetch(`${CHAT_BASE}${API_PATH}/chat`, {
     method: "POST",
-    headers: authHeaders(),
+    headers: authHeaders(s),
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
@@ -925,6 +928,15 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+async function readJson(req) {
+  const raw = (await readBody(req)) || "{}";
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw Object.assign(new Error("corps de requête JSON invalide"), { status: 400 });
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const p = url.pathname.replace(/\/+$/, "") || "/";
@@ -957,7 +969,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/v1/messages/count_tokens") {
-      const b = JSON.parse((await readBody(req)) || "{}");
+      const b = await readJson(req);
       let total = roughTokens(systemText(b.system));
       for (const m of b.messages ?? [])
         total += roughTokens(blockText(m.content));
@@ -967,7 +979,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/v1/messages") {
-      const b = JSON.parse((await readBody(req)) || "{}");
+      const b = await readJson(req);
       const hasTools = Array.isArray(b.tools) && b.tools.length > 0;
       // noms d'outils résolus depuis les tool_use précédents (id -> nom)
       const toolNames = new Map();
@@ -1130,7 +1142,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/v1/chat/completions") {
-      const b = JSON.parse((await readBody(req)) || "{}");
+      const b = await readJson(req);
       const msgs = (b.messages ?? []).map((m) => ({
         role: m?.role,
         content: m?.content,
@@ -1256,7 +1268,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/v1/responses") {
-      const b = JSON.parse((await readBody(req)) || "{}");
+      const b = await readJson(req);
       const { system, msgs } = responsesToInternal(b);
       const chatTools = responsesTools(b);
       const hasTools = chatTools.length > 0;
@@ -1451,7 +1463,7 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) {
       localError(
         res,
-        500,
+        err?.status ?? 500,
         p.startsWith("/v1/messages") ? "anthropic" : "openai",
         msg
       );
