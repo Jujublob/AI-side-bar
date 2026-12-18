@@ -69,57 +69,58 @@ else
   warn "pas de paquet codex sur ce miroir — installe-le plus tard : pkg install codex"
 fi
 
-echo "== 4/7 — Vibe Code (Mistral) : compilation native (maturin précompilé Termux)"
-# Les wheels manylinux de PyPI sont liées à glibc : le Python bionic de
-# Termux ne peut pas les charger (vérifié par readelf sur les .so).
-# La seule voie fiable en natif : compiler les paquets Rust (harness,
-# mistral-vibe, pydantic-core…) avec le maturin PRÉCOMPILÉ de Termux
-# (pkg maturin, binaire seul). Le hook PEP 517 de maturin est un module
-# PUR PYTHON qui appelle le binaire via le PATH : on l'extrait du sdist
-# PyPI dans le venv, aucune compilation de maturin.
-pkg_install rust binutils clang maturin pkg-config openssl || \
-  warn "outils natifs manquants — vibe ne pourra pas compiler"
-export UV_TOOL_BIN_DIR="$PREFIX/bin"
+echo "== 4/7 — Vibe Code (Mistral) : tout précompilé (Python glibc, zéro compilation)"
+# Le Python de Termux est bionic : les wheels précompilées de PyPI (liées
+# glibc) ne s'y chargent pas (preuve par readelf sur les .so). On télécharge
+# donc un Python Linux glibc PRÉCOMPILÉ (python-build-standalone) qui tourne
+# via le loader glibc de glibc-runner (déjà là pour Claude Code) : avec ce
+# Python, TOUTES les wheels précompilées de PyPI s'installent et se
+# chargent — rien à compiler, pas de proot (un simple binaire + loader).
+GLIBC_OK=0
+if pkg_install glibc-repo && pkg update -y && pkg_install glibc-runner patchelf && [ -x "$GLIBC_LD" ]; then
+  GLIBC_OK=1
+fi
 VENV="$AI_HOME/vibe-venv"
 export UV_LINK_MODE=copy
-export UV_CONCURRENT_BUILDS=2
-export UV_CONCURRENT_DOWNLOADS=4
-export CARGO_BUILD_JOBS=2
-export MAKEFLAGS="-j2"
-if command -v uv > /dev/null 2>&1 && command -v maturin > /dev/null 2>&1; then
-  rm -rf "$VENV"
-  if uv venv "$VENV" \
-     && uv pip install --python "$VENV/bin/python" \
-          setuptools wheel setuptools-rust flit_core hatchling hatch-vcs pdm-backend poetry-core; then
-    msp="$("$VENV/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
-    mver="$(maturin --version 2>/dev/null | awk '{print $2}')"
-    msdist="$(curl -fsSL "https://pypi.org/pypi/maturin/$mver/json" 2>/dev/null | jq -r '[.urls[] | select(.filename | endswith(".tar.gz"))][0].url // empty')"
-    rm -rf "$PREFIX/tmp/matsrc"; mkdir -p "$PREFIX/tmp/matsrc" "$msp/maturin"
-    if [ -n "$msdist" ] \
-       && curl -fsSL -o "$PREFIX/tmp/maturin.tar.gz" "$msdist" \
-       && tar xzf "$PREFIX/tmp/maturin.tar.gz" -C "$PREFIX/tmp/matsrc" \
-       && cp "$PREFIX/tmp/matsrc"/maturin-*/maturin/__init__.py \
-             "$PREFIX/tmp/matsrc"/maturin-*/maturin/__main__.py "$msp/maturin/"; then
-      echo "* module PEP 517 de maturin $mver posé dans le venv (binaire Termux, zéro compilation)"
-      if uv pip install --python "$VENV/bin/python" --no-build-isolation \
-           --no-binary "brotli,cryptography,pydantic-core,rpds-py,uuid-utils,watchfiles,mistral-vibe,mistralai-vibe-harness" \
-           mistral-vibe; then
-        ln -sf "$VENV/bin/vibe" "$PREFIX/bin/vibe"
-        "$VENV/bin/vibe" --version 2>/dev/null || true
-      else
-        warn "vibe pas installé — relance le script : les builds en cache reprennent où c'était"
-      fi
-    else
-      warn "module PEP 517 de maturin pas récupérable — relance le script"
-    fi
-  else
-    warn "venv vibe pas créé — relance le script"
-  fi
+if [ "$GLIBC_OK" != 1 ]; then
+  warn "glibc-runner indisponible — vibe sera sauté (relance le script)"
 else
-  warn "uv ou maturin absent — relance le script après : pkg install uv maturin"
+  PYDIR="$AI_HOME/py-glibc"
+  PYBIN="$PYDIR/python/bin/python3"
+  mkdir -p "$PREFIX/glibc/etc"
+  [ -s "$PREFIX/glibc/etc/resolv.conf" ] || printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$PREFIX/glibc/etc/resolv.conf"
+  rm -rf "$AI_HOME/uv-fixed" "$AI_HOME/wheels"
+  if [ ! -x "$PYBIN" ]; then
+    echo "* téléchargement Python 3.14 glibc précompilé (~60 Mo, une fois)"
+    tag="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/astral-sh/python-build-standalone/releases/latest | sed 's|.*/tag/||')"
+    asset="$(curl -fsSL "https://github.com/astral-sh/python-build-standalone/releases/expanded_assets/$tag" | grep -oE 'href="[^"]*cpython-3\.14\.[0-9]+[^"]*aarch64-unknown-linux-gnu-install_only\.tar\.gz"' | head -1 | sed 's/href="//;s/"$//')"
+    if [ -n "$asset" ] && curl -fsSL -o "$PREFIX/tmp/pyglibc.tar.gz" "https://github.com$asset"; then
+      rm -rf "$PYDIR"; mkdir -p "$PYDIR"
+      tar xzf "$PREFIX/tmp/pyglibc.tar.gz" -C "$PYDIR"
+    fi
+  fi
+  if [ ! -x "$PYBIN" ]; then
+    warn "Python glibc pas téléchargé — vibe sera sauté (relance le script)"
+  else
+    # le binaire glibc passe par le loader glibc de Termux + ses libs
+    patchelf --set-interpreter "$GLIBC_LD" "$PYBIN" 2>/dev/null || true
+    patchelf --set-rpath "$PREFIX/glibc/lib:$PYDIR/python/lib" "$PYBIN" 2>/dev/null || true
+    rm -rf "$VENV"
+    if "$PYBIN" -c 'import sys' 2>/dev/null \
+       && uv venv "$VENV" --python "$PYBIN" \
+       && uv pip install --python "$VENV/bin/python" mistral-vibe; then
+      { echo "#!$PREFIX/bin/bash"
+        echo "# généré par install-termux.sh — vibe (Python glibc précompilé, zéro compilation)"
+        echo "exec \"$VENV/bin/vibe\" \"\$@\""
+      } > "$PREFIX/bin/vibe"
+      chmod 755 "$PREFIX/bin/vibe"
+      "$VENV/bin/vibe" --version 2>/dev/null || true
+    else
+      warn "vibe pas installé — relance le script"
+    fi
+  fi
 fi
 vibe --version 2>/dev/null || true
-
 echo "== 5/7 — Claude Code (binaire natif glibc, repli npm)"
 setup_glibc() {
   mkdir -p "$PREFIX/glibc/etc"
