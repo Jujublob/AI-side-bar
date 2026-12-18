@@ -82,14 +82,32 @@ if [ ! -x "$UVPATCH" ]; then
   fi
 fi
 export UV_TOOL_BIN_DIR="$PREFIX/bin"
+VENV="$AI_HOME/vibe-venv"
 if [ -x "$UVPATCH" ]; then
-  if "$UVPATCH" tool install --force --python "$PREFIX/bin/python3" mistral-vibe; then
-    vibe --version 2>/dev/null || true
+  # mistralai-vibe-harness a une wheel précompilée (manylinux aarch64) mais le
+  # uv patché bute sur maturin (binaire e_type 2) : on dézippe la wheel
+  # directement dans le venv, puis mistral-vibe n'a plus rien à compiler.
+  hwhl="$(curl -fsSL https://pypi.org/pypi/mistralai-vibe-harness/json | jq -r '[.urls[] | select(.filename | endswith("manylinux_2_28_aarch64.whl"))][0].url // empty')"
+  if [ -n "$hwhl" ]; then
+    echo "* wheel précompilée de mistralai-vibe-harness (le seul paquet qui bloquait)"
+    rm -rf "$VENV"
+    if "$UVPATCH" venv "$VENV" --python "$PREFIX/bin/python3" \
+       && curl -fsSL -o "$PREFIX/tmp/harness.whl" "$hwhl" \
+       && sp="$("$VENV/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
+       && "$PREFIX/bin/python3" -m zipfile -e "$PREFIX/tmp/harness.whl" "$sp" \
+       && "$UVPATCH" pip --python "$VENV/bin/python" install mistral-vibe; then
+      ln -sf "$VENV/bin/vibe" "$PREFIX/bin/vibe"
+      "$VENV/bin/vibe" --version 2>/dev/null || true
+    else
+      warn "installation précompilée ratée — repli sur la compilation (10-20 min)"
+    fi
   else
-    warn "le uv patché a échoué — repli sur la compilation (10-20 min)"
+    warn "pas de wheel précompilée pour vibe-harness — repli sur la compilation"
   fi
+else
+  warn "uv patché absent — repli sur la compilation"
 fi
-if ! command -v vibe > /dev/null 2>&1; then
+if ! command -v vibe > /dev/null 2>&1 && [ ! -x "$VENV/bin/vibe" ]; then
   echo "* installation de rust pour compiler les dépendances de vibe (pydantic-core)"
   pkg_install rust binutils || warn "rust pas installable — le build de vibe va probablement échouer"
   echo "* build de vibe (10-20 min de compilation la première fois, c'est normal)"
