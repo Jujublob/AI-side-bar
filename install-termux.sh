@@ -90,6 +90,12 @@ else
   mkdir -p "$PREFIX/glibc/etc"
   [ -s "$PREFIX/glibc/etc/resolv.conf" ] || printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$PREFIX/glibc/etc/resolv.conf"
   rm -rf "$AI_HOME/uv-fixed" "$AI_HOME/wheels"
+  # Termux précharge libtermux-exec.so (bionic) via LD_PRELOAD : le loader
+  # glibc refuse/meut dessus (glibc-runner fait exactement ce unset).
+  if [ -n "${LD_PRELOAD:-}" ]; then
+    echo "* unset LD_PRELOAD (lib bionic incompatible avec le loader glibc)"
+    unset LD_PRELOAD
+  fi
   if [ ! -x "$PYBIN" ]; then
     echo "* téléchargement Python 3.14 glibc précompilé (~60 Mo, une fois)"
     tag="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/astral-sh/python-build-standalone/releases/latest | sed 's|.*/tag/||')"
@@ -103,20 +109,25 @@ else
     warn "Python glibc pas téléchargé — vibe sera sauté (relance le script)"
   else
     # le binaire glibc passe par le loader glibc de Termux + ses libs
-    patchelf --set-interpreter "$GLIBC_LD" "$PYBIN" 2>/dev/null || true
-    patchelf --set-rpath "$PREFIX/glibc/lib:$PYDIR/python/lib" "$PYBIN" 2>/dev/null || true
-    rm -rf "$VENV"
-    if "$PYBIN" -c 'import sys' 2>/dev/null \
-       && uv venv "$VENV" --python "$PYBIN" \
-       && uv pip install --python "$VENV/bin/python" mistral-vibe; then
-      { echo "#!$PREFIX/bin/bash"
-        echo "# généré par install-termux.sh — vibe (Python glibc précompilé, zéro compilation)"
-        echo "exec \"$VENV/bin/vibe\" \"\$@\""
-      } > "$PREFIX/bin/vibe"
-      chmod 755 "$PREFIX/bin/vibe"
-      "$VENV/bin/vibe" --version 2>/dev/null || true
+    patchelf --set-interpreter "$GLIBC_LD" "$PYBIN" || warn "patchelf interpreter raté"
+    patchelf --set-rpath "$PREFIX/glibc/lib:$PYDIR/python/lib" "$PYBIN" || warn "patchelf rpath raté"
+    echo "* test du Python glibc (l'erreur éventuelle s'affiche, elle est utile) :"
+    if ! "$PYBIN" -c 'import sys; print("Python glibc OK :", sys.version.split()[0])'; then
+      warn "le Python glibc ne démarre pas — relance le script avec cette erreur"
     else
-      warn "vibe pas installé — relance le script"
+      rm -rf "$VENV"
+      if uv venv "$VENV" --python "$PYBIN" \
+         && uv pip install --python "$VENV/bin/python" mistral-vibe; then
+        { echo "#!$PREFIX/bin/bash"
+          echo "# généré par install-termux.sh — vibe (Python glibc précompilé, zéro compilation)"
+          echo "unset LD_PRELOAD"
+          echo "exec \"$VENV/bin/vibe\" \"\$@\""
+        } > "$PREFIX/bin/vibe"
+        chmod 755 "$PREFIX/bin/vibe"
+        "$VENV/bin/vibe" --version || warn "vibe installé mais ne démarre pas"
+      else
+        warn "installation des wheels ratée — relance le script"
+      fi
     fi
   fi
 fi
