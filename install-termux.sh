@@ -95,7 +95,8 @@ if [ -x "$UVPATCH" ]; then
        && curl -fsSL -o "$PREFIX/tmp/harness.whl" "$hwhl" \
        && sp="$("$VENV/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
        && "$PREFIX/bin/python3" -m zipfile -e "$PREFIX/tmp/harness.whl" "$sp" \
-       && "$UVPATCH" pip --python "$VENV/bin/python" install mistral-vibe; then
+       && { VIRTUAL_ENV="$VENV" PATH="$VENV/bin:$PATH" "$UVPATCH" pip install mistral-vibe \
+            || "$UVPATCH" pip --python "$VENV/bin/python" install mistral-vibe; }; then
       ln -sf "$VENV/bin/vibe" "$PREFIX/bin/vibe"
       "$VENV/bin/vibe" --version 2>/dev/null || true
     else
