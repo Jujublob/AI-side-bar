@@ -85,18 +85,22 @@ export UV_TOOL_BIN_DIR="$PREFIX/bin"
 VENV="$AI_HOME/vibe-venv"
 if [ -x "$UVPATCH" ]; then
   # mistralai-vibe-harness a une wheel précompilée (manylinux aarch64) mais le
-  # uv patché bute sur maturin (binaire e_type 2) : on dézippe la wheel
-  # directement dans le venv, puis mistral-vibe n'a plus rien à compiler.
+  # uv patché bute sur maturin (binaire e_type 2) et ignore ce qui est déjà
+  # installé dans le venv : on lui passe la wheel via --find-links, il
+  # l'installe telle quelle (pas de build), et on la dézippe aussi dans le
+  # venv pour les uv qui respectent l'existant.
   hwhl="$(curl -fsSL https://pypi.org/pypi/mistralai-vibe-harness/json | jq -r '[.urls[] | select(.filename | endswith("manylinux_2_28_aarch64.whl"))][0].url // empty')"
   if [ -n "$hwhl" ]; then
     echo "* wheel précompilée de mistralai-vibe-harness (le seul paquet qui bloquait)"
     rm -rf "$VENV"
+    wdir="$AI_HOME/wheels"; mkdir -p "$wdir"
+    hwfile="$wdir/$(basename "$hwhl")"
     if "$UVPATCH" venv "$VENV" --python "$PREFIX/bin/python3" \
-       && curl -fsSL -o "$PREFIX/tmp/harness.whl" "$hwhl" \
+       && curl -fsSL -o "$hwfile" "$hwhl" \
        && sp="$("$VENV/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
-       && "$PREFIX/bin/python3" -m zipfile -e "$PREFIX/tmp/harness.whl" "$sp" \
-       && { VIRTUAL_ENV="$VENV" PATH="$VENV/bin:$PATH" "$UVPATCH" pip install mistral-vibe \
-            || "$UVPATCH" pip --python "$VENV/bin/python" install mistral-vibe; }; then
+       && "$PREFIX/bin/python3" -m zipfile -e "$hwfile" "$sp" \
+       && { VIRTUAL_ENV="$VENV" PATH="$VENV/bin:$PATH" "$UVPATCH" pip install --find-links "$wdir" mistral-vibe \
+            || VIRTUAL_ENV="$VENV" PATH="$VENV/bin:$PATH" "$UVPATCH" pip install mistral-vibe; }; then
       ln -sf "$VENV/bin/vibe" "$PREFIX/bin/vibe"
       "$VENV/bin/vibe" --version 2>/dev/null || true
     else
