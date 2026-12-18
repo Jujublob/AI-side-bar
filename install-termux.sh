@@ -87,10 +87,10 @@ export CARGO_BUILD_JOBS=2
 export MAKEFLAGS="-j2"
 if command -v uv > /dev/null 2>&1 && command -v maturin > /dev/null 2>&1; then
   rm -rf "$VENV"
-  if "$UV" venv --system-site-packages "$VENV" \
-     && "$UV" pip install --python "$VENV/bin/python" \
+  if uv venv --system-site-packages "$VENV" \
+     && uv pip install --python "$VENV/bin/python" \
           setuptools wheel setuptools-rust flit_core hatchling hatch-vcs pdm-backend poetry-core \
-     && "$UV" pip install --python "$VENV/bin/python" --no-build-isolation \
+     && uv pip install --python "$VENV/bin/python" --no-build-isolation \
           --no-binary "brotli,cryptography,pydantic-core,rpds-py,uuid-utils,watchfiles,mistral-vibe,mistralai-vibe-harness" \
           mistral-vibe; then
     ln -sf "$VENV/bin/vibe" "$PREFIX/bin/vibe"
