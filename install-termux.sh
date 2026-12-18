@@ -69,8 +69,27 @@ else
   warn "pas de paquet codex sur ce miroir — installe-le plus tard : pkg install codex"
 fi
 
-echo "== 4/7 — Vibe Code (Mistral) via uv"
-if command -v uv > /dev/null 2>&1; then
+echo "== 4/7 — Vibe Code (Mistral) : wheels précompilées (pas de compilation)"
+UVPATCH="$AI_HOME/uv-fixed/data/data/com.termux/files/usr/bin/uv"
+if [ ! -x "$UVPATCH" ]; then
+  echo "* uv précompilé patché Android (uv-termux-fix) : accepte les wheels précompilées"
+  if curl -fsSL -o "$PREFIX/tmp/uvfix.deb" \
+      "https://github.com/S0methingSomething/uv-termux-fix/releases/download/0.13.6/uv_0.13.6_aarch64.deb"; then
+    mkdir -p "$AI_HOME/uv-fixed"
+    dpkg -x "$PREFIX/tmp/uvfix.deb" "$AI_HOME/uv-fixed"
+  else
+    warn "téléchargement du uv patché raté — repli sur la compilation"
+  fi
+fi
+export UV_TOOL_BIN_DIR="$PREFIX/bin"
+if [ -x "$UVPATCH" ]; then
+  if "$UVPATCH" tool install --force --python "$PREFIX/bin/python3" mistral-vibe; then
+    vibe --version 2>/dev/null || true
+  else
+    warn "le uv patché a échoué — repli sur la compilation (10-20 min)"
+  fi
+fi
+if ! command -v vibe > /dev/null 2>&1; then
   echo "* installation de rust pour compiler les dépendances de vibe (pydantic-core)"
   pkg_install rust binutils || warn "rust pas installable — le build de vibe va probablement échouer"
   echo "* build de vibe (10-20 min de compilation la première fois, c'est normal)"
@@ -79,13 +98,14 @@ if command -v uv > /dev/null 2>&1; then
   export UV_CONCURRENT_DOWNLOADS=4
   export CARGO_BUILD_JOBS=2
   export MAKEFLAGS="-j2"
-  export UV_TOOL_BIN_DIR="$PREFIX/bin"
-  uv tool install --force --python "$PREFIX/bin/python3" mistral-vibe || \
-    warn "vibe pas installé — relance le script, ou : uv tool install --python $PREFIX/bin/python3 mistral-vibe"
-  vibe --version 2>/dev/null || true
-else
-  warn "uv absent : vibe sera sauté (relance le script après : pkg install uv)"
+  if command -v uv > /dev/null 2>&1; then
+    uv tool install --force --python "$PREFIX/bin/python3" mistral-vibe || \
+      warn "vibe pas installé — relance le script, ou : uv tool install --python $PREFIX/bin/python3 mistral-vibe"
+  else
+    warn "uv absent : vibe sera sauté (relance le script après : pkg install uv)"
+  fi
 fi
+vibe --version 2>/dev/null || true
 
 echo "== 5/7 — Claude Code (binaire natif glibc, repli npm)"
 setup_glibc() {
