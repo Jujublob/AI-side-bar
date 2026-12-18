@@ -69,65 +69,37 @@ else
   warn "pas de paquet codex sur ce miroir — installe-le plus tard : pkg install codex"
 fi
 
-echo "== 4/7 — Vibe Code (Mistral) : wheels précompilées (pas de compilation)"
-UVPATCH="$AI_HOME/uv-fixed/data/data/com.termux/files/usr/bin/uv"
-if [ ! -x "$UVPATCH" ]; then
-  echo "* uv précompilé patché Android (uv-termux-fix) : accepte les wheels précompilées"
-  if curl -fsSL -o "$PREFIX/tmp/uvfix.deb" \
-      "https://github.com/S0methingSomething/uv-termux-fix/releases/download/0.13.6/uv_0.13.6_aarch64.deb"; then
-    mkdir -p "$AI_HOME/uv-fixed"
-    dpkg -x "$PREFIX/tmp/uvfix.deb" "$AI_HOME/uv-fixed"
-  else
-    warn "téléchargement du uv patché raté — repli sur la compilation"
-  fi
-fi
+echo "== 4/7 — Vibe Code (Mistral) : compilation native (maturin précompilé Termux)"
+# Les wheels manylinux de PyPI sont liées à glibc : le Python bionic de
+# Termux ne peut pas les charger (vérifié par readelf sur les .so).
+# La seule voie fiable en natif : compiler les paquets Rust (harness,
+# mistral-vibe, pydantic-core…) avec le maturin PRÉCOMPILÉ de Termux
+# (pkg maturin) — on ne compile jamais maturin lui-même.
+pkg_install rust binutils clang maturin || \
+  warn "outils natifs manquants — vibe ne pourra pas compiler"
+pkg_install python-cryptography python-brotli python-rpds-py || \
+  warn "deps précompilées Termux manquantes — elles seront compilées par cargo"
 export UV_TOOL_BIN_DIR="$PREFIX/bin"
 VENV="$AI_HOME/vibe-venv"
-MV_VER="3.2.6"; HV_VER="0.1.49"
-# Le uv patché bute sur maturin (e_type 2) et ignore l'existant du venv et
-# --find-links : on court-circuite sa résolution. mistral-vibe et
-# mistralai-vibe-harness sont installés DIRECTEMENT depuis leurs fichiers
-# wheel (rien à résoudre, rien à builder), les 95 autres via une liste de
-# pins exacte (vibe-requirements.txt, résolue et validée pour aarch64 :
-# chaque paquet y a une wheel précompilée, zéro compilation).
-if [ -x "$UVPATCH" ] && rm -rf "$VENV" && "$UVPATCH" venv "$VENV" --python "$PREFIX/bin/python3"; then
-  wdir="$AI_HOME/wheels"; mkdir -p "$wdir"; ok=1
-  for pv in "mistral-vibe $MV_VER" "mistralai-vibe-harness $HV_VER"; do
-    set -- $pv
-    wurl="$(curl -fsSL "https://pypi.org/pypi/$1/$2/json" | jq -r '[.urls[] | select(.filename | endswith("manylinux_2_28_aarch64.whl"))][0].url // empty')"
-    if [ -n "$wurl" ]; then
-      curl -fsSL -o "$wdir/$(basename "$wurl")" "$wurl" || ok=0
-    else
-      warn "pas de wheel manylinux aarch64 pour $1 $2"; ok=0
-    fi
-  done
-  if [ "$ok" = 1 ] \
-     && VIRTUAL_ENV="$VENV" PATH="$VENV/bin:$PATH" "$UVPATCH" pip install --no-deps \
-          "$wdir"/mistral_vibe-*.whl "$wdir"/mistralai_vibe_harness-*.whl \
-     && VIRTUAL_ENV="$VENV" PATH="$VENV/bin:$PATH" "$UVPATCH" pip install --no-deps -r "$REPO/vibe-requirements.txt"; then
+export UV_CONCURRENT_BUILDS=2
+export UV_CONCURRENT_DOWNLOADS=4
+export CARGO_BUILD_JOBS=2
+export MAKEFLAGS="-j2"
+if command -v uv > /dev/null 2>&1 && command -v maturin > /dev/null 2>&1; then
+  rm -rf "$VENV"
+  if "$UV" venv --system-site-packages "$VENV" \
+     && "$UV" pip install --python "$VENV/bin/python" \
+          setuptools wheel setuptools-rust flit_core hatchling hatch-vcs pdm-backend poetry-core \
+     && "$UV" pip install --python "$VENV/bin/python" --no-build-isolation \
+          --no-binary "brotli,cryptography,pydantic-core,rpds-py,uuid-utils,watchfiles,mistral-vibe,mistralai-vibe-harness" \
+          mistral-vibe; then
     ln -sf "$VENV/bin/vibe" "$PREFIX/bin/vibe"
     "$VENV/bin/vibe" --version 2>/dev/null || true
   else
-    warn "installation précompilée ratée — repli sur la compilation (10-20 min)"
+    warn "vibe pas installé — relance le script : les builds en cache reprennent où c'était"
   fi
 else
-  warn "uv patché absent — repli sur la compilation"
-fi
-if ! command -v vibe > /dev/null 2>&1 && [ ! -x "$VENV/bin/vibe" ]; then
-  echo "* installation de rust pour compiler les dépendances de vibe (pydantic-core)"
-  pkg_install rust binutils || warn "rust pas installable — le build de vibe va probablement échouer"
-  echo "* build de vibe (10-20 min de compilation la première fois, c'est normal)"
-  echo "* parallélisme limité : Android tue les processes gourmands (signal 9)"
-  export UV_CONCURRENT_BUILDS=2
-  export UV_CONCURRENT_DOWNLOADS=4
-  export CARGO_BUILD_JOBS=2
-  export MAKEFLAGS="-j2"
-  if command -v uv > /dev/null 2>&1; then
-    uv tool install --force --python "$PREFIX/bin/python3" mistral-vibe || \
-      warn "vibe pas installé — relance le script, ou : uv tool install --python $PREFIX/bin/python3 mistral-vibe"
-  else
-    warn "uv absent : vibe sera sauté (relance le script après : pkg install uv)"
-  fi
+  warn "uv ou maturin absent — relance le script après : pkg install uv maturin"
 fi
 vibe --version 2>/dev/null || true
 
