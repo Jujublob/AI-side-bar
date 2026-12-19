@@ -22,8 +22,21 @@ jobs:
       - name: Build des wheels dans Termux aarch64 (bionic, natif)
         run: |
           docker run -d --name termux -v "$PWD:/out" termux/termux-docker:aarch64 sleep 10000000
-          docker exec termux bash -c 'pkg update -y && pkg install -y python python-pip rust binutils clang maturin pkg-config openssl'
-          docker exec termux bash -c 'pip install -U pip setuptools wheel && pip wheel mistral-vibe --no-build-isolation -w /out/wheels'
+          docker exec termux bash -c 'mkdir -p /out/wheels && chown -R 1000:1000 /data /out/wheels'
+          docker exec -u 1000 \
+            -e PREFIX=/data/data/com.termux/files/usr \
+            -e PATH=/data/data/com.termux/files/usr/bin \
+            -e HOME=/data/data/com.termux/files/home \
+            -e TMPDIR=/data/data/com.termux/files/usr/tmp \
+            -e TERM=xterm -e ANDROID_DATA=/data -e ANDROID_ROOT=/system \
+            termux bash -c 'pkg update -y && pkg install -y python python-pip rust binutils clang maturin pkg-config openssl'
+          docker exec -u 1000 \
+            -e PREFIX=/data/data/com.termux/files/usr \
+            -e PATH=/data/data/com.termux/files/usr/bin \
+            -e HOME=/data/data/com.termux/files/home \
+            -e TMPDIR=/data/data/com.termux/files/usr/tmp \
+            -e TERM=xterm -e ANDROID_DATA=/data -e ANDROID_ROOT=/system \
+            termux bash -c 'pip install -U pip setuptools wheel && pip wheel mistral-vibe --no-build-isolation -w /out/wheels'
           ls -la wheels/
 
       - name: Upload artifact
