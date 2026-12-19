@@ -1,0 +1,41 @@
+name: wheels-termux
+
+on:
+  push:
+    branches: [wheels]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wheels-termux
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build des wheels dans Termux aarch64 (bionic, natif)
+        run: |
+          docker run -d --name termux -v "$PWD:/out" termux/termux-docker:aarch64 sleep 10000000
+          docker exec termux bash -c 'pkg update -y && pkg install -y python python-pip rust binutils clang maturin pkg-config openssl'
+          docker exec termux bash -c 'pip install -U pip setuptools wheel && pip wheel mistral-vibe --no-build-isolation -w /out/wheels'
+          ls -la wheels/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-termux
+          path: wheels/*.whl
+          if-no-files-found: error
+
+      - name: Commit des wheels sur la branche wheels
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add wheels
+          git diff --cached --quiet || { git commit -m "ci: wheels mistral-vibe précompilées pour Termux (aarch64/bionic)"; git push; }
