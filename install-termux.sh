@@ -56,9 +56,13 @@ fi
 pkg show codex > /dev/null 2>&1 && pkg show glibc-repo > /dev/null 2>&1 \
   || warn "le dépôt officiel reste inaccessible : codex et Claude natif seront sautés"
 
-echo "== 2/7 — mise à jour complète + paquets de base"
-pkg upgrade -y -o Dpkg::Options::=--force-confnew || \
-  warn "mise à jour complète ratée — si node râle sur une lib (.so), relance le script"
+echo "== 2/7 — paquets de base (déjà installés = rien à télécharger)"
+# Pas de mise à jour globale par défaut : ça peut télécharger 100+ Mo pour rien.
+# Mise à jour complète à la demande : AI_UPGRADE=1 sh install-termux.sh
+if [ "${AI_UPGRADE:-0}" = "1" ]; then
+  pkg upgrade -y -o Dpkg::Options::=--force-confnew || \
+    warn "mise à jour complète ratée — si node râle sur une lib (.so), relance le script"
+fi
 pkg_install nodejs git curl ripgrep jq tar gzip openssl-tool tmux ttyd python uv || \
   warn "des paquets de base ont échoué — le script continue."
 
@@ -70,15 +74,15 @@ else
 fi
 
 echo "== 4/7 — OpenCode (agent open source, build Termux natif bionic)"
-if ! command -v opencode >/dev/null 2>&1; then
-  echo "* installation depuis le dépôt communautaire Hope2333/opencode-termux (bionic natif, zéro glibc)"
-  if curl -fsSL https://hope2333.github.io/repo/install.sh | sh -s -- --install opencode; then
+if ! command -v opencode1 >/dev/null 2>&1; then
+  echo "* installation (v1, fiable sur Termux) depuis le dépôt communautaire Hope2333/opencode-termux"
+  if curl -fsSL https://hope2333.github.io/repo/install.sh | sh -s -- --install opencode1; then
     pkg_install ripgrep || true
   else
     warn "installateur OpenCode raté — vois https://github.com/Hope2333/opencode-termux"
   fi
 fi
-opencode --version || warn "opencode installé mais ne démarre pas"
+opencode1 --version || opencode --version || warn "opencode installé mais ne démarre pas"
 
 echo "== 4bis — Vibe Code (Mistral) : désactivé (AI_ENABLE_VIBE=1 pour réactiver)"
 if [ "${AI_ENABLE_VIBE:-0}" = "1" ]; then
@@ -234,7 +238,10 @@ write_claude_wrapper() { # $1 = patched|ldso, $2 = binaire
   chmod 755 "$PREFIX/bin/claude"
 }
 claude_ok=""
-if pkg_install glibc-repo && pkg update -y && pkg_install glibc-runner patchelf && [ -x "$GLIBC_LD" ]; then
+if command -v claude >/dev/null 2>&1 && out="$(timeout 120 claude --version 2>&1)"; then
+  claude_ok=deja
+  echo "  claude déjà fonctionnel : $out — rien à télécharger"
+elif pkg_install glibc-repo && pkg update -y && pkg_install glibc-runner patchelf && [ -x "$GLIBC_LD" ]; then
   setup_glibc
   write_helpers
   ver="$(curl -fsSL "https://registry.npmjs.org/-/package/@anthropic-ai%2fclaude-code/dist-tags" | jq -r '.stable // .latest' 2>/dev/null || true)"
