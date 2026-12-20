@@ -2,9 +2,10 @@
 # ai — pont AI Sidebar + l'IA de ton choix, 100 % natif Termux (sans proot).
 #   ai                → Claude Code (défaut)
 #   ai claude         → Claude Code
-#   ai mistral        → Vibe Code (Mistral)
+#   ai opencode       → OpenCode (agent open source)
+#   ai mistral        → Vibe Code (Mistral, désactivé par défaut)
 #   ai codex          → Codex CLI (OpenAI)
-#   ia ...            → alias de ai (ia claude, ia mistral, ia codex)
+#   ia ...            → alias de ai (ia claude, ia opencode, ia codex)
 # Dossier de départ : la racine Termux (home) par défaut ; AI_DIR pour un autre.
 set -e
 
@@ -21,14 +22,16 @@ fi
 BIN=aiclaude
 case "${1:-}" in
   claude|claude-code) shift ;;
+  opencode|oc) BIN=aiopencode; shift ;;
   mistral|vibe) BIN=aivibe; shift ;;
   codex) BIN=aicodex; shift ;;
   -h|--help)
-    echo "usage : ai [claude|mistral|codex] [arguments...]"
+    echo "usage : ai [claude|opencode|mistral|codex] [arguments...]"
     echo "  ai               Claude Code (défaut)"
-    echo "  ai mistral       Vibe Code (Mistral)"
+    echo "  ai opencode      OpenCode (agent open source)"
+    echo "  ai mistral       Vibe Code (Mistral — désactivé sauf AI_ENABLE_VIBE=1)"
     echo "  ai codex         Codex CLI (OpenAI)"
-    echo "alias : ia (ia claude, ia mistral, ia codex)"
+    echo "alias : ia (ia claude, ia opencode, ia codex)"
     exit 0 ;;
 esac
 

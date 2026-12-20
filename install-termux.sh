@@ -69,7 +69,20 @@ else
   warn "pas de paquet codex sur ce miroir — installe-le plus tard : pkg install codex"
 fi
 
-echo "== 4/7 — Vibe Code (Mistral) : wheels Termux précompilées (zéro compilation)"
+echo "== 4/7 — OpenCode (agent open source, build Termux natif bionic)"
+if ! command -v opencode >/dev/null 2>&1; then
+  echo "* installation depuis le dépôt communautaire Hope2333/opencode-termux (bionic natif, zéro glibc)"
+  if curl -fsSL https://hope2333.github.io/repo/install.sh | sh -s -- --install opencode; then
+    pkg_install ripgrep || true
+  else
+    warn "installateur OpenCode raté — vois https://github.com/Hope2333/opencode-termux"
+  fi
+fi
+opencode --version || warn "opencode installé mais ne démarre pas"
+
+echo "== 4bis — Vibe Code (Mistral) : désactivé (AI_ENABLE_VIBE=1 pour réactiver)"
+if [ "${AI_ENABLE_VIBE:-0}" = "1" ]; then
+  echo "* réactivation demandée — wheels Termux précompilées (zéro compilation)"
 # Le Python de Termux est bionic : les wheels PyPI (liées glibc) ne s'y
 # chargent pas. Le dossier wheels/ du repo (rempli par la CI GitHub
 # Actions, image Termux aarch64 officielle) contient des wheels compilées
@@ -164,6 +177,7 @@ else
     fi
   fi
   fi
+fi
 fi
 vibe --version 2>/dev/null || true
 echo "== 5/7 — Claude Code (binaire natif glibc, repli npm)"
@@ -291,8 +305,9 @@ tmp="$(mktemp)"
 jq '.env = ((.env // {}) + {"DISABLE_AUTOUPDATER":"1"})' "$HOME/.claude/settings.json" > "$tmp" 2>/dev/null \
   && mv "$tmp" "$HOME/.claude/settings.json" || rm -f "$tmp"
 
-echo "== 6/7 — wrappers (aiclaude / aivibe / aicodex) dans $PREFIX/bin"
+echo "== 6/7 — wrappers (aiclaude / aiopencode / aivibe / aicodex) dans $PREFIX/bin"
 install -m 755 "$REPO/aiclaude.sh" "$PREFIX/bin/aiclaude"
+install -m 755 "$REPO/aiopencode.sh" "$PREFIX/bin/aiopencode"
 install -m 755 "$REPO/aivibe.sh" "$PREFIX/bin/aivibe"
 install -m 755 "$REPO/aicodex.sh" "$PREFIX/bin/aicodex"
 install -m 755 "$REPO/cc-model-picker.js" "$PREFIX/bin/cc-model-picker.js"
@@ -304,4 +319,4 @@ install -m 755 "$REPO/ai-web" "$PREFIX/bin/ai-web"
 
 echo
 echo "Terminé — tout tourne en NATIF, plus besoin de proot."
-echo "Ensuite :  ai   (ou : ai mistral, ai codex — alias : ia ...)"
+echo "Ensuite :  ai   (ou : ai opencode, ai codex — alias : ia ...) — vibe : AI_ENABLE_VIBE=1"
