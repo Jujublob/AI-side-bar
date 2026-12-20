@@ -320,16 +320,17 @@ jq '.env = ((.env // {}) + {"DISABLE_AUTOUPDATER":"1"})' "$HOME/.claude/settings
   && mv "$tmp" "$HOME/.claude/settings.json" || rm -f "$tmp"
 
 echo "== 6/7 — wrappers (aiclaude / aiopencode / aivibe / aicodex) dans $PREFIX/bin"
-install -m 755 "$REPO/aiclaude.sh" "$PREFIX/bin/aiclaude"
-install -m 755 "$REPO/aiopencode.sh" "$PREFIX/bin/aiopencode"
-install -m 755 "$REPO/aivibe.sh" "$PREFIX/bin/aivibe"
-install -m 755 "$REPO/aicodex.sh" "$PREFIX/bin/aicodex"
-install -m 755 "$REPO/cc-model-picker.js" "$PREFIX/bin/cc-model-picker.js"
+# liens symboliques vers le repo : un simple `git pull` met les wrappers à jour
+ln -sfn "$REPO/aiclaude.sh" "$PREFIX/bin/aiclaude"
+ln -sfn "$REPO/aiopencode.sh" "$PREFIX/bin/aiopencode"
+ln -sfn "$REPO/aivibe.sh" "$PREFIX/bin/aivibe"
+ln -sfn "$REPO/aicodex.sh" "$PREFIX/bin/aicodex"
+ln -sfn "$REPO/cc-model-picker.js" "$PREFIX/bin/cc-model-picker.js"
 
 echo "== 7/7 — raccourcis ai, ia et ai-web dans $PREFIX/bin"
-install -m 755 "$REPO/ai" "$PREFIX/bin/ai"
-install -m 755 "$REPO/ai" "$PREFIX/bin/ia"
-install -m 755 "$REPO/ai-web" "$PREFIX/bin/ai-web"
+ln -sfn "$REPO/ai" "$PREFIX/bin/ai"
+ln -sfn "$REPO/ai" "$PREFIX/bin/ia"
+ln -sfn "$REPO/ai-web" "$PREFIX/bin/ai-web"
 
 echo
 echo "Terminé — tout tourne en NATIF, plus besoin de proot."
