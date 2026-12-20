@@ -69,33 +69,65 @@ else
   warn "pas de paquet codex sur ce miroir — installe-le plus tard : pkg install codex"
 fi
 
-echo "== 4/7 — Vibe Code (Mistral) : tout précompilé (Python glibc, zéro compilation)"
-# Le Python de Termux est bionic : les wheels précompilées de PyPI (liées
-# glibc) ne s'y chargent pas (preuve par readelf sur les .so). On télécharge
-# donc un Python Linux glibc PRÉCOMPILÉ (python-build-standalone) qui tourne
-# via le loader glibc de glibc-runner (déjà là pour Claude Code) : avec ce
-# Python, TOUTES les wheels précompilées de PyPI s'installent et se
-# chargent — rien à compiler, pas de proot (un simple binaire + loader).
-GLIBC_OK=0
-if pkg_install glibc-repo && pkg update -y && pkg_install glibc-runner patchelf && [ -x "$GLIBC_LD" ]; then
-  GLIBC_OK=1
+echo "== 4/7 — OpenCode (agent open source, build Termux natif bionic)"
+if ! command -v opencode >/dev/null 2>&1; then
+  echo "* installation depuis le dépôt communautaire Hope2333/opencode-termux (bionic natif, zéro glibc)"
+  if curl -fsSL https://hope2333.github.io/repo/install.sh | sh -s -- --install opencode; then
+    pkg_install ripgrep || true
+  else
+    warn "installateur OpenCode raté — vois https://github.com/Hope2333/opencode-termux"
+  fi
 fi
+opencode --version || warn "opencode installé mais ne démarre pas"
+
+echo "== 4bis — Vibe Code (Mistral) : désactivé (AI_ENABLE_VIBE=1 pour réactiver)"
+if [ "${AI_ENABLE_VIBE:-0}" = "1" ]; then
+  echo "* réactivation demandée — wheels Termux précompilées (zéro compilation)"
+# Le Python de Termux est bionic : les wheels PyPI (liées glibc) ne s'y
+# chargent pas. Le dossier wheels/ du repo (rempli par la CI GitHub
+# Actions, image Termux aarch64 officielle) contient des wheels compilées
+# POUR Termux : installées depuis là, rien ne compile, aucun binaire
+# glibc n'est nécessaire — marche sur tout Termux (targetSdk 28 ou +).
 VENV="$AI_HOME/vibe-venv"
 export UV_LINK_MODE=copy
-if [ "$GLIBC_OK" != 1 ]; then
-  warn "glibc-runner indisponible — vibe sera sauté (relance le script)"
+MV_WHEEL="$(ls "$REPO"/wheels/mistral_vibe-*.whl 2>/dev/null | head -n 1)"
+if [ -n "$MV_WHEEL" ]; then
+  MV_VER="$(basename "$MV_WHEEL" | sed 's/^mistral_vibe-\([^-]*\)-.*/\1/')"
+  echo "* wheels trouvées (mistral-vibe $MV_VER) — installation locale, zéro compilation"
+  rm -rf "$VENV"
+  if uv venv "$VENV" \
+     && uv pip install --python "$VENV/bin/python" --no-build \
+          --find-links "$REPO/wheels" "mistral-vibe==$MV_VER"; then
+    { echo "#!$PREFIX/bin/bash"
+      echo "# généré par install-termux.sh — vibe (wheels Termux précompilées)"
+      echo "exec \"$VENV/bin/vibe\" \"\$@\""
+    } > "$PREFIX/bin/vibe"
+    chmod 755 "$PREFIX/bin/vibe"
+    "$VENV/bin/vibe" --version || warn "vibe installé mais ne démarre pas"
+  else
+    warn "installation depuis wheels/ ratée — git pull puis relance le script"
+  fi
 else
+  # Repli : Python Linux glibc précompilé (python-build-standalone) via
+  # glibc-runner — ne fonctionne pas sur les Termux targetSdk >= 29.
+  GLIBC_OK=0
+  if pkg_install glibc-repo && pkg update -y && pkg_install glibc-runner patchelf && [ -x "$GLIBC_LD" ]; then
+    GLIBC_OK=1
+  fi
+  if [ "$GLIBC_OK" != 1 ]; then
+    warn "ni wheels/ ni glibc-runner — vibe sera sauté (relance le script)"
+  else
   PYDIR="$AI_HOME/py-glibc"
   PYBIN="$PYDIR/python/bin/python3"
   mkdir -p "$PREFIX/glibc/etc"
   [ -s "$PREFIX/glibc/etc/resolv.conf" ] || printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$PREFIX/glibc/etc/resolv.conf"
   rm -rf "$AI_HOME/uv-fixed" "$AI_HOME/wheels"
-  # Termux précharge libtermux-exec.so (bionic) via LD_PRELOAD : le loader
-  # glibc refuse/meut dessus (glibc-runner fait exactement ce unset).
-  if [ -n "${LD_PRELOAD:-}" ]; then
-    echo "* unset LD_PRELOAD (lib bionic incompatible avec le loader glibc)"
-    unset LD_PRELOAD
-  fi
+  # NB : ne PAS faire `unset LD_PRELOAD` ici. Le hook termux-exec reste
+  # chargé dans ce shell même après unset, et les processus enfants lancés
+  # sans le hook perdent la réécriture d'exec d'Android (exec direct
+  # bloqué sur les Termux targetSdk >= 29 → « Permission denied » en cascade).
+  # Pour les binaires non natifs (ELF glibc), termux-exec retire lui-même
+  # les variables LD_* de l'environnement enfant : rien à faire manuellement.
   if [ ! -x "$PYBIN" ]; then
     echo "* téléchargement Python 3.14 glibc précompilé (~60 Mo, une fois)"
     tag="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/astral-sh/python-build-standalone/releases/latest | sed 's|.*/tag/||')"
@@ -112,15 +144,29 @@ else
     patchelf --set-interpreter "$GLIBC_LD" "$PYBIN" || warn "patchelf interpreter raté"
     patchelf --set-rpath "$PREFIX/glibc/lib:$PYDIR/python/lib" "$PYBIN" || warn "patchelf rpath raté"
     echo "* test du Python glibc (l'erreur éventuelle s'affiche, elle est utile) :"
-    if ! "$PYBIN" -c 'import sys; print("Python glibc OK :", sys.version.split()[0])'; then
-      warn "le Python glibc ne démarre pas — relance le script avec cette erreur"
+    pyrc=0
+    pyout="$("$PYBIN" -c 'import sys; print("Python glibc OK :", sys.version.split()[0])' 2>&1)" || pyrc=1
+    if [ "${pyrc:-0}" != 0 ]; then
+      printf '%s\n' "$pyout"
+      case "$pyout" in
+        *"TLS segment is underaligned"*)
+          warn "ton Termux cible Android SDK >= 29 : Android force l'exécution de tout"
+          warn "binaire de l'app via le linker bionic (/system/bin/linker64), qui refuse"
+          warn "les binaires glibc. AUCUN binaire glibc (Python comme Claude natif) ne"
+          warn "peut tourner dans ce build de Termux, précompilé ou pas."
+          warn "SOLUTION (2 min, données conservées) : installe la version officielle"
+          warn "Termux F-Droid ou GitHub (targetSdk 28) :"
+          warn "  https://f-droid.org/fr/packages/com.termux/  (ou le APK github termux-app)"
+          warn "puis relance :  cd ~/projets/InfinityAI && sh install-termux.sh" ;;
+        *) warn "le Python glibc ne démarre pas — relance le script avec cette erreur" ;;
+      esac
     else
+      printf '%s\n' "$pyout"
       rm -rf "$VENV"
       if uv venv "$VENV" --python "$PYBIN" \
          && uv pip install --python "$VENV/bin/python" mistral-vibe; then
         { echo "#!$PREFIX/bin/bash"
           echo "# généré par install-termux.sh — vibe (Python glibc précompilé, zéro compilation)"
-          echo "unset LD_PRELOAD"
           echo "exec \"$VENV/bin/vibe\" \"\$@\""
         } > "$PREFIX/bin/vibe"
         chmod 755 "$PREFIX/bin/vibe"
@@ -130,6 +176,8 @@ else
       fi
     fi
   fi
+  fi
+fi
 fi
 vibe --version 2>/dev/null || true
 echo "== 5/7 — Claude Code (binaire natif glibc, repli npm)"
@@ -173,7 +221,6 @@ write_claude_wrapper() { # $1 = patched|ldso, $2 = binaire
     echo 'export CLAUDE_CODE_TMPDIR="$TMPDIR"'
     echo 'case "${SHELL:-}" in ""|/system/bin/sh|/bin/sh) export SHELL="'"$PREFIX"'/bin/bash" ;; esac'
     echo 'if [ -n "${LD_PRELOAD:-}" ]; then export AI_LD_PRELOAD="$LD_PRELOAD"; fi'
-    echo 'unset LD_PRELOAD'
     echo 'if [ -n "${BASH_ENV:-}" ] && [ "$BASH_ENV" != "'"$AI_HOME"'/bash_env.sh" ]; then export AI_ORIG_BASH_ENV="$BASH_ENV"; fi'
     echo "export BASH_ENV=\"$AI_HOME/bash_env.sh\""
     echo "export BUN_OPTIONS=\"\${BUN_OPTIONS:+\$BUN_OPTIONS }--preload=$AI_HOME/setdns.js\""
@@ -258,8 +305,9 @@ tmp="$(mktemp)"
 jq '.env = ((.env // {}) + {"DISABLE_AUTOUPDATER":"1"})' "$HOME/.claude/settings.json" > "$tmp" 2>/dev/null \
   && mv "$tmp" "$HOME/.claude/settings.json" || rm -f "$tmp"
 
-echo "== 6/7 — wrappers (aiclaude / aivibe / aicodex) dans $PREFIX/bin"
+echo "== 6/7 — wrappers (aiclaude / aiopencode / aivibe / aicodex) dans $PREFIX/bin"
 install -m 755 "$REPO/aiclaude.sh" "$PREFIX/bin/aiclaude"
+install -m 755 "$REPO/aiopencode.sh" "$PREFIX/bin/aiopencode"
 install -m 755 "$REPO/aivibe.sh" "$PREFIX/bin/aivibe"
 install -m 755 "$REPO/aicodex.sh" "$PREFIX/bin/aicodex"
 install -m 755 "$REPO/cc-model-picker.js" "$PREFIX/bin/cc-model-picker.js"
@@ -271,4 +319,4 @@ install -m 755 "$REPO/ai-web" "$PREFIX/bin/ai-web"
 
 echo
 echo "Terminé — tout tourne en NATIF, plus besoin de proot."
-echo "Ensuite :  ai   (ou : ai mistral, ai codex — alias : ia ...)"
+echo "Ensuite :  ai   (ou : ai opencode, ai codex — alias : ia ...) — vibe : AI_ENABLE_VIBE=1"
