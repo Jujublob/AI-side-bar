@@ -1,6 +1,9 @@
 #!/data/data/com.termux/files/usr/bin/sh
 # aiopencode — OpenCode (agent open source) via le pont local ; config créée au premier lancement.
+# v1 (opencode1) en priorité : la v2 a un bug de serveur interne sur Termux (issue Hope2333#50).
 export AISIDEBAR_KEY=local
+OC=opencode1
+command -v opencode1 >/dev/null 2>&1 || OC=opencode
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode.json"
 mkdir -p "$(dirname "$CFG")"
 if [ ! -f "$CFG" ]; then
@@ -24,4 +27,4 @@ if [ ! -f "$CFG" ]; then
 }
 EOF
 fi
-exec opencode "$@"
+exec "$OC" "$@"
