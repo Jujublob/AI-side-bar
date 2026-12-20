@@ -75,11 +75,18 @@ fi
 
 echo "== 4/7 — OpenCode (agent open source, build Termux natif bionic)"
 if ! command -v opencode1 >/dev/null 2>&1; then
-  echo "* installation (v1, fiable sur Termux) depuis le dépôt communautaire Hope2333/opencode-termux"
-  if curl -fsSL https://hope2333.github.io/repo/install.sh | sh -s -- --install opencode1; then
+  echo "* installation v1 (fiable sur Termux) — .deb direct depuis les releases GitHub"
+  tag="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/Hope2333/opencode-termux/releases/latest | sed 's|.*/tag/||')"
+  url="$(curl -fsSL "https://github.com/Hope2333/opencode-termux/releases/expanded_assets/$tag" | grep -oE 'href="[^"]*opencode1_[0-9][^"]*_aarch64\.deb"' | head -n 1 | sed 's/href="//;s/"$//')"
+  [ -n "$url" ] && url="https://github.com$url"
+  if [ -n "$url" ] && curl -fsSL -o "$PREFIX/tmp/opencode1.deb" "$url"; then
+    apt install -y -o Dpkg::Options::=--force-confnew "$PREFIX/tmp/opencode1.deb" \
+      || dpkg -i --force-confnew "$PREFIX/tmp/opencode1.deb" \
+      || warn "installation du .deb opencode1 ratée"
+    rm -f "$PREFIX/tmp/opencode1.deb"
     pkg_install ripgrep || true
   else
-    warn "installateur OpenCode raté — vois https://github.com/Hope2333/opencode-termux"
+    warn "téléchargement d'OpenCode v1 raté — vois https://github.com/Hope2333/opencode-termux/releases"
   fi
 fi
 opencode1 --version || opencode --version || warn "opencode installé mais ne démarre pas"
