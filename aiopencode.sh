@@ -4,9 +4,10 @@
 export AISIDEBAR_KEY=local
 OC=opencode1
 command -v opencode1 >/dev/null 2>&1 || OC=opencode
-CFGDIR="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
-mkdir -p "$CFGDIR"
 BASE="http://127.0.0.1:8789"
+DIAG="$HOME/.aiopencode-diag.log"
+CFG="$HOME/.config/opencode/opencode.json"
+mkdir -p "$HOME/.config/opencode"
 
 IDS="$(curl -s -m 5 "$BASE/v1/models" 2>/dev/null | jq -r '[.data[].id] | join("\n")' 2>/dev/null || true)"
 [ -z "$IDS" ] && IDS="anthropic/claude-sonnet-5.5"
@@ -14,9 +15,7 @@ DEF="$(printf '%s\n' "$IDS" | grep -i 'sonnet' | head -n 1)"
 [ -z "$DEF" ] && DEF="$(printf '%s\n' "$IDS" | head -n 1)"
 MAP="$(printf '%s\n' "$IDS" | jq -R 'select(length>0)' | jq -s 'map({(.): {}}) | add')"
 
-# config générée pour les DEUX générations d'OpenCode :
-#   v1 : ~/.config/opencode/config.json  (provider + npm + options)
-#   v2 : ~/.config/opencode/opencode.json (providers + package + settings)
+# config aux DEUX formats (v1 : provider+npm+options ; v2 récent : providers+package+settings)
 gen() {
   jq -n --argjson m "$MAP" --arg d "$DEF" '{
     "$schema": "https://opencode.ai/config.json",
@@ -40,10 +39,36 @@ gen() {
   }'
 }
 
-for CFG in "$CFGDIR/config.json" "$CFGDIR/opencode.json"; do
-  if [ ! -f "$CFG" ] || grep -q 'AISidebar (local)' "$CFG"; then
-    gen > "$CFG" 2>/dev/null || true
+if gen > "$CFG.tmp" 2>/dev/null && [ -s "$CFG.tmp" ]; then
+  mv "$CFG.tmp" "$CFG"
+  cp "$CFG" "$HOME/.config/opencode/config.json"
+  if [ -n "${XDG_CONFIG_HOME:-}" ] && [ "$XDG_CONFIG_HOME" != "$HOME/.config" ]; then
+    mkdir -p "$XDG_CONFIG_HOME/opencode"
+    cp "$CFG" "$XDG_CONFIG_HOME/opencode/opencode.json" 2>/dev/null
   fi
-done
+else
+  rm -f "$CFG.tmp"
+fi
+
+# chemin de config imposé à OpenCode : plus aucune dépendance à la découverte XDG
+export OPENCODE_CONFIG="$CFG"
+
+# auto-vérification : si les modèles du pont n'apparaissent pas, tout est consigné pour diagnostic
+if ! "$OC" models 2>/dev/null | grep -q '^aisidebar/'; then
+  {
+    echo "=== $(date) — modèles aisidebar ABSENTS ($OC)"
+    echo "HOME=$HOME XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-<non défini>}"
+    echo "OPENCODE_CONFIG=$OPENCODE_CONFIG"
+    ls -la "$HOME/.config/opencode" 2>&1
+    echo "--- $CFG (300 premiers octets) :"
+    head -c 300 "$CFG" 2>&1
+    echo
+    echo "--- $OC models | head -5 :"
+    "$OC" models 2>&1 | head -n 5
+  } > "$DIAG" 2>&1
+  echo "* modèles du pont absents — envoie-moi la sortie de : cat ~/.aiopencode-diag.log"
+else
+  rm -f "$DIAG"
+fi
 
 exec "$OC" "$@"
