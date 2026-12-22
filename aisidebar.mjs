@@ -112,13 +112,32 @@ async function postJson(url, body) {
   return res.json();
 }
 
+let anonFailUntil = 0;
+let anonFailCount = 0;
+
 async function anonSession() {
-  const s = await postJson(`${AUTH_BASE}${API_PATH}/auth/anon`, {});
-  if (!isValidSession(s)) throw new Error("session anonyme invalide");
-  saveSession(s);
-  session = s;
-  LOG("session anonyme créée", s.user_id);
-  return s;
+  if (Date.now() < anonFailUntil) {
+    const wait = Math.ceil((anonFailUntil - Date.now()) / 1000);
+    throw new Error(
+      `nouvelle identité en pause (${wait}s) — le serveur refuse auth/anon, n'insiste pas (attends, ou change d'IP si le blocage persiste)`
+    );
+  }
+  try {
+    const s = await postJson(`${AUTH_BASE}${API_PATH}/auth/anon`, {});
+    if (!isValidSession(s)) throw new Error("session anonyme invalide");
+    saveSession(s);
+    session = s;
+    anonFailUntil = 0;
+    anonFailCount = 0;
+    LOG("session anonyme créée", s.user_id);
+    return s;
+  } catch (e) {
+    anonFailCount++;
+    const delay = Math.min(30000 * 2 ** Math.min(anonFailCount - 1, 5), 600000);
+    anonFailUntil = Date.now() + delay;
+    LOG(`auth/anon échoué (${e.message}) — pause nouvelles identités ${delay / 1000} s`);
+    throw e;
+  }
 }
 
 async function refreshSession(s) {
@@ -150,11 +169,15 @@ async function ensureSession(force = false) {
         return s;
       }
       if (isValidSession(s) && s.refresh_token) {
-        try {
-          return await refreshSession(s);
-        } catch (e) {
-          LOG("refresh échoué:", e.message);
+        for (const delay of [2000, 8000]) {
+          try {
+            return await refreshSession(s);
+          } catch (e) {
+            LOG(`refresh échoué (${e.message}) — nouvelle tentative dans ${delay / 1000} s`);
+            await sleep(delay);
+          }
         }
+        LOG("identité non récupérable — une nouvelle identité anonyme va être créée");
       }
       return await anonSession();
     } finally {
@@ -417,10 +440,12 @@ function connectBilling() {
 
 function scheduleBillingReconnect() {
   if (billingTimer) return;
+  const delay = Math.min(3000 * 2 ** Math.min(billingFailures, 8), 600000);
+  LOG(`prochaine tentative billing WS dans ${Math.round(delay / 1000)} s`);
   billingTimer = setTimeout(() => {
     billingTimer = null;
     connectBilling();
-  }, 3000);
+  }, delay);
 }
 
 function closeBilling() {
