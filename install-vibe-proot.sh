@@ -49,6 +49,32 @@ proot_discover_rootfs || {
 }
 echo "* rootfs : $ROOTFS"
 
+echo "== 2bis/5 — intégrité du rootfs (exec des binaires invités)"
+if [ ! -e "$ROOTFS/usr/bin/env" ]; then
+  warn "$ROOTFS/usr/bin/env est ABSENT — rootfs incomplet (extraction interrompue ?)."
+  warn "Répare sans retélécharger si l'image est en cache, sinon ~130 Mo :"
+  warn "  proot-distro reset debian   (ou : remove puis install)"
+  exit 1
+fi
+if [ ! -x "$ROOTFS/usr/bin/env" ]; then
+  warn "/usr/bin/env du rootfs non exécutable — réparation (chmod u+x sur bin/ et lib/)..."
+  for d in usr/bin usr/sbin bin sbin usr/lib/aarch64-linux-gnu lib/aarch64-linux-gnu; do
+    [ -d "$ROOTFS/$d" ] && chmod -R u+X "$ROOTFS/$d" 2>/dev/null
+  done
+  chmod 755 "$ROOTFS/usr/bin/env" "$ROOTFS/usr/bin/bash" \
+    "$ROOTFS/lib/ld-linux-aarch64.so.1" \
+    "$ROOTFS/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1" 2>/dev/null || true
+  if [ -x "$ROOTFS/usr/bin/env" ]; then
+    echo "* réparé"
+  else
+    warn "chmod sans effet — montre-moi la sortie de :"
+    warn "  ls -la \"$ROOTFS/usr/bin/env\" \"$ROOTFS/usr/bin/bash\""
+    exit 1
+  fi
+else
+  echo "* /usr/bin/env exécutable : OK"
+fi
+
 echo "== 3/5 — Python >= 3.12 dans Debian (wheels mistral-vibe = cp312-abi3)"
 proot_login /bin/bash -ec 'apt-get update && apt-get install -y python3 python3-venv python3-pip'
 PYVER="$(proot_login python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
