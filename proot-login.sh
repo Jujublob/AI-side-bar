@@ -59,12 +59,15 @@ proot_login() {
   )
   # LD_PRELOAD retiré seulement ici (proot-distro officiel fait pareil, v4
   # ligne 345) : termux-exec interfère avec les execs invités de proot.
+  # PROOT_NO_SECCOMP=1 : l'accélérateur seccomp de proot casse les execve
+  # invités sur des kernels Android récents (« execve: Permission denied ») ;
+  # on le désactive par défaut (coût : un peu de perf, gain : ça marche).
   # PROOT_LOGIN_EXEC=1 : remplace le processus appelant (usage wrapper) ;
   # sinon la fonction rend la main (usage script d'installation).
   if [ "${PROOT_LOGIN_EXEC:-0}" = "1" ]; then
-    exec env -u LD_PRELOAD proot "${opts[@]}" /usr/bin/env -i \
+    exec env -u LD_PRELOAD PROOT_NO_SECCOMP=1 proot "${opts[@]}" /usr/bin/env -i \
       "${genv[@]}" "${guest[@]}"
   fi
-  env -u LD_PRELOAD proot "${opts[@]}" /usr/bin/env -i \
+  env -u LD_PRELOAD PROOT_NO_SECCOMP=1 proot "${opts[@]}" /usr/bin/env -i \
     "${genv[@]}" "${guest[@]}"
 }
