@@ -7,6 +7,10 @@
 # ~/.vibe/config.toml partagée ; le pont 127.0.0.1:8789 est joignable tel quel.
 REPO="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 
+if [ -z "${BASH_VERSION:-}" ]; then
+  exec bash "$0" "$@"
+fi
+
 if ! curl -s http://127.0.0.1:8789/health > /dev/null; then
   echo "* démarrage du pont..."
   nohup node "$REPO/aisidebar.mjs" > "$HOME/.aisidebar.log" 2>&1 &

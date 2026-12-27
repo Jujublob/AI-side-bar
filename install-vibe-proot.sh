@@ -10,6 +10,10 @@
 #   AI_VIBE_REINSTALL=1  : supprime et recrée le venv
 #   VIBE_VENV=/chemin    : autre emplacement du venv (défaut /opt/vibe-venv)
 set -e
+if [ -z "${BASH_VERSION:-}" ]; then
+  echo "* relancé sous bash (sh = dash sur Termux : tableaux non supportés)"
+  exec bash "$0" "$@"
+fi
 cd "$(dirname "$0")"
 REPO="$(pwd)"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
