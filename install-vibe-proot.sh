@@ -36,7 +36,17 @@ out="$(proot-distro install debian 2>&1)" && echo "$out" || {
 }
 
 echo "== 3/5 — Python >= 3.12 dans Debian (wheels mistral-vibe = cp312-abi3)"
-env -u LD_PRELOAD proot-distro login debian -- bash -ec \
+if ! env -u LD_PRELOAD proot-distro login debian -- /bin/true 2>&1; then
+  warn "proot ne peut pas exécuter de binaires invités sur cette build Termux."
+  warn "Sur les builds targetSdk >= 29 (W^X), tout exec d'un binaire de l'app"
+  warn "passe par le hook termux-exec (LD_PRELOAD), qui casse les execs invités"
+  warn "de proot — et sans ce hook, proot lui-même ne s'exécute pas. Bref :"
+  warn "proot est impossible ici, ce n'est pas un bug du script."
+  warn "Options : 1) Termux F-Droid/GitHub (targetSdk 28) → proot marche ;"
+  warn "          2) vibe natif (wheels Termux) → demande-le à ton agent."
+  exit 1
+fi
+proot-distro login debian -- bash -ec \
   'apt-get update && apt-get install -y python3 python3-venv python3-pip'
 PYVER="$(env -u LD_PRELOAD proot-distro login debian -- python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
 case "$PYVER" in
