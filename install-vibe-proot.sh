@@ -28,16 +28,17 @@ else
 fi
 
 echo "== 2/5 — Debian dans proot"
-if [ ! -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
-  proot-distro install debian
-else
-  echo "* Debian déjà installé — rien à télécharger"
-fi
+out="$(proot-distro install debian 2>&1)" && echo "$out" || {
+  case "$out" in
+    *"already exists"*) echo "* Debian déjà installé — rien à télécharger" ;;
+    *) printf '%s\n' "$out"; exit 1 ;;
+  esac
+}
 
 echo "== 3/5 — Python >= 3.12 dans Debian (wheels mistral-vibe = cp312-abi3)"
-proot-distro login debian -- bash -ec \
+env -u LD_PRELOAD proot-distro login debian -- bash -ec \
   'apt-get update && apt-get install -y python3 python3-venv python3-pip'
-PYVER="$(proot-distro login debian -- python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+PYVER="$(env -u LD_PRELOAD proot-distro login debian -- python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
 case "$PYVER" in
   3.1[2-9]|3.[2-9][0-9]|4.*) echo "* Python $PYVER : OK" ;;
   *)
@@ -51,18 +52,18 @@ esac
 
 echo "== 4/5 — mistral-vibe dans $VENV_DIR (wheel manylinux aarch64)"
 if [ "${AI_VIBE_REINSTALL:-0}" = "1" ]; then
-  proot-distro login debian -- bash -ec 'rm -rf "$VENV_DIR"'
+  env -u LD_PRELOAD proot-distro login debian -- bash -ec 'rm -rf "$VENV_DIR"'
 fi
-if proot-distro login debian -- test -x "$VENV_DIR/bin/vibe"; then
+if env -u LD_PRELOAD proot-distro login debian -- test -x "$VENV_DIR/bin/vibe"; then
   if [ "${AI_VIBE_UPGRADE:-0}" = "1" ]; then
     echo "* mise à jour de mistral-vibe"
-    proot-distro login debian -- bash -ec \
+    env -u LD_PRELOAD proot-distro login debian -- bash -ec \
       '"$VENV_DIR/bin/pip" install --upgrade mistral-vibe'
   else
     echo "* déjà installé — pour mettre à jour : AI_VIBE_UPGRADE=1 sh install-vibe-proot.sh"
   fi
 else
-  proot-distro login debian -- bash -ec '
+  env -u LD_PRELOAD proot-distro login debian -- bash -ec '
     python3 -m venv "$VENV_DIR" &&
     "$VENV_DIR/bin/pip" install --upgrade pip &&
     "$VENV_DIR/bin/pip" install mistral-vibe'

@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/data/data/com.termux/files/usr/bin/sh
 # aivibe — Vibe Code (Mistral) via le pont local ; config créée au premier lancement.
 export AISIDEBAR_KEY=local
 mkdir -p "$HOME/.vibe"
