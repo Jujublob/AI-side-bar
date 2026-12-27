@@ -1,8 +1,9 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Installation Vibe CLI (Mistral) SEUL, via Debian proot (proot-distro).
-# Complément de install-termux.sh (qui reste 100 % natif et n'est pas touché) :
-# ce script ne fournit QUE vibe, dans un Debian proot — wheel manylinux aarch64
-# officielle, zéro compilation, zéro Rust.
+# Installation Vibe CLI (Mistral) SEUL, dans le Debian proot (proot-distro
+# installe l'image, mais les logins passent par proot-login.sh — appel direct
+# de proot, car « proot-distro login » échoue sur certaines installs Termux
+# avec « cannot execute proot: Permission denied »).
+# Wheel manylinux aarch64 officielle : zéro compilation, zéro Rust.
 # À lancer depuis l'intérieur du repo cloné :  sh install-vibe-proot.sh
 # Relancer le script = rien à refaire (idempotent, économe en data).
 #   AI_VIBE_UPGRADE=1    : met à jour mistral-vibe
@@ -17,6 +18,8 @@ export VENV_DIR
 
 [ -d "$PREFIX" ] || { echo "Ce script doit tourner dans Termux."; exit 1; }
 [ "$(uname -m)" = "aarch64" ] || { echo "CPU non supporté : $(uname -m) (il faut aarch64)."; exit 1; }
+
+. "$REPO/proot-login.sh"
 
 warn() { echo "(!) $*"; }
 
@@ -35,20 +38,16 @@ out="$(proot-distro install debian 2>&1)" && echo "$out" || {
   esac
 }
 
-echo "== 3/5 — Python >= 3.12 dans Debian (wheels mistral-vibe = cp312-abi3)"
-if ! env -u LD_PRELOAD proot-distro login debian -- /bin/true 2>&1; then
-  warn "proot ne peut pas exécuter de binaires invités sur cette build Termux."
-  warn "Sur les builds targetSdk >= 29 (W^X), tout exec d'un binaire de l'app"
-  warn "passe par le hook termux-exec (LD_PRELOAD), qui casse les execs invités"
-  warn "de proot — et sans ce hook, proot lui-même ne s'exécute pas. Bref :"
-  warn "proot est impossible ici, ce n'est pas un bug du script."
-  warn "Options : 1) Termux F-Droid/GitHub (targetSdk 28) → proot marche ;"
-  warn "          2) vibe natif (wheels Termux) → demande-le à ton agent."
+proot_discover_rootfs || {
+  warn "rootfs Debian introuvable sous \$PREFIX/var/lib/proot-distro ni ~/.proot-distro."
+  warn "Sortie de 'proot-distro list' utile pour le diagnostic — montre-la à ton agent."
   exit 1
-fi
-proot-distro login debian -- bash -ec \
-  'apt-get update && apt-get install -y python3 python3-venv python3-pip'
-PYVER="$(env -u LD_PRELOAD proot-distro login debian -- python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+}
+echo "* rootfs : $ROOTFS"
+
+echo "== 3/5 — Python >= 3.12 dans Debian (wheels mistral-vibe = cp312-abi3)"
+proot_login /bin/bash -ec 'apt-get update && apt-get install -y python3 python3-venv python3-pip'
+PYVER="$(proot_login python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
 case "$PYVER" in
   3.1[2-9]|3.[2-9][0-9]|4.*) echo "* Python $PYVER : OK" ;;
   *)
@@ -62,18 +61,18 @@ esac
 
 echo "== 4/5 — mistral-vibe dans $VENV_DIR (wheel manylinux aarch64)"
 if [ "${AI_VIBE_REINSTALL:-0}" = "1" ]; then
-  env -u LD_PRELOAD proot-distro login debian -- bash -ec 'rm -rf "$VENV_DIR"'
+  proot_login /bin/bash -ec 'rm -rf "$VENV_DIR"'
 fi
-if env -u LD_PRELOAD proot-distro login debian -- test -x "$VENV_DIR/bin/vibe"; then
+if proot_login test -x "$VENV_DIR/bin/vibe"; then
   if [ "${AI_VIBE_UPGRADE:-0}" = "1" ]; then
     echo "* mise à jour de mistral-vibe"
-    env -u LD_PRELOAD proot-distro login debian -- bash -ec \
-      '"$VENV_DIR/bin/pip" install --upgrade mistral-vibe'
+    proot_login /bin/bash -ec '"$VENV_DIR/bin/pip" install --upgrade mistral-vibe'
   else
     echo "* déjà installé — pour mettre à jour : AI_VIBE_UPGRADE=1 sh install-vibe-proot.sh"
   fi
+  proot_login "$VENV_DIR/bin/vibe" --version
 else
-  env -u LD_PRELOAD proot-distro login debian -- bash -ec '
+  proot_login /bin/bash -ec '
     python3 -m venv "$VENV_DIR" &&
     "$VENV_DIR/bin/pip" install --upgrade pip &&
     "$VENV_DIR/bin/pip" install mistral-vibe'
@@ -91,4 +90,4 @@ bash "$PREFIX/bin/vibe" --version
 echo
 echo "Terminé. Utilisation :  ai mistral   (ou : aivibe, vibe)."
 echo "Le dispatcher ai, le pont et le reste de ton install natif sont inchangés ;"
-echo "config commune : ~/.vibe/config.toml (partagée avec le proot via --termux-home)."
+echo "config commune : ~/.vibe/config.toml (partagée avec le proot)."

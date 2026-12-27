@@ -2,9 +2,9 @@
 # vibe-proot — Vibe CLI (Mistral) installé dans le Debian proot, lancé depuis
 # Termux. Symlinké vers $PREFIX/bin/vibe par install-vibe-proot.sh.
 # Tout-en-un : démarre le pont AISidebar s'il est éteint, puis entre dans le
-# proot. --termux-home : le $HOME du proot est celui de Termux → la config
-# ~/.vibe/config.toml créée par aivibe.sh est partagée ; le réseau proot étant
-# celui du téléphone, le pont (127.0.0.1:8789) est joignable tel quel.
+# proot par appel direct de proot (via proot-login.sh — proot-distro login
+# est contourné, voir proot-login.sh). HOME invité = home Termux → config
+# ~/.vibe/config.toml partagée ; le pont 127.0.0.1:8789 est joignable tel quel.
 REPO="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 
 if ! curl -s http://127.0.0.1:8789/health > /dev/null; then
@@ -13,9 +13,11 @@ if ! curl -s http://127.0.0.1:8789/health > /dev/null; then
   sleep 3
 fi
 
+. "$REPO/proot-login.sh"
+proot_discover_rootfs || {
+  echo "(!) rootfs Debian introuvable — relance : sh install-vibe-proot.sh" >&2
+  exit 1
+}
+
 VENV_DIR="${VIBE_VENV:-/opt/vibe-venv}"
-# LD_PRELOAD (termux-exec, glibc-runner) perturbe les execve des binaires
-# INVITES du proot (execve Permission denied) : on ne le retire que pour la
-# chaîne proot, jamais globalement (règle install-termux.sh/PR #49).
-LD_PRELOAD= exec proot-distro login debian --termux-home --shared-tmp -- \
-  "$VENV_DIR/bin/vibe" "$@"
+PROOT_LOGIN_EXEC=1 proot_login "$VENV_DIR/bin/vibe" "$@"
