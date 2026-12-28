@@ -40,7 +40,7 @@ const EXTENSION_ID =
 const UA =
   process.env.USER_AGENT ||
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
-const TIMEOUT_MS = Number(process.env.TIMEOUT_MS || 900000);
+const TIMEOUT_MS = Number(process.env.TIMEOUT_MS || 300000);
 const QUIET = process.env.QUIET === "1";
 const SESSION_FILE =
   process.env.SESSION_FILE ||

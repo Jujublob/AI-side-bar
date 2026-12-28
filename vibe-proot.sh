@@ -13,7 +13,7 @@ fi
 
 if ! curl -s http://127.0.0.1:8789/health > /dev/null; then
   echo "* démarrage du pont..."
-  nohup node "$REPO/aisidebar.mjs" >> "$HOME/.aisidebar.log" 2>&1 &
+  nohup node "$REPO/aisidebar.mjs" > "$HOME/.aisidebar.log" 2>&1 &
   sleep 3
 fi
 
