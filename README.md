@@ -14,7 +14,7 @@ Le pont fonctionne : il expose une API locale aux formats Anthropic, OpenAI et R
 
 ## Archives
 
-Le dossier `archives/` ne contient que des copies d'origine des extensions (AI Sidebar 1.50.3 et Claude 1.0.112). Ce sont seulement des archives. Elles sont dans la branche `archives`, pas sur `main`.
+Les copies des extensions ont été retirées du dépôt. La branche `archives` ne garde que des liens vers les fiches d'origine (AI Sidebar et Claude in Chrome). Il n'y a plus de logiciel tiers dans `main`.
 
 ## Branches
 
@@ -22,7 +22,7 @@ Le dossier `archives/` ne contient que des copies d'origine des extensions (AI S
 - `claude-ai-sidebar` — extension « Claude » fusionnée (Claude + AI Sidebar).
 - `claude-code-discord-bridge` — pont WebSocket et secours Discord.
 - `vibe/*` — travaux en cours.
-- `archives` — copies d'origine des extensions.
+- `archives` — liens vers les extensions d'origine.
 
 ## Points d'attention
 
