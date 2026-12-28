@@ -230,7 +230,7 @@ const CONTEXT_WINDOWS = [
   [/mistral|magistral|ministral|devstral|codestral|pixtral/i, 131072],
   [/llama/i, 131072],
 ];
-const DEFAULT_CONTEXT_WINDOW = 128000;
+const DEFAULT_CONTEXT_WINDOW = 262144;
 
 function contextWindowFor(id, raw = {}) {
   for (const key of ["max_context_length", "context_window", "context_length"]) {
