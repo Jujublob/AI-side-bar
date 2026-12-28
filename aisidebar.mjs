@@ -951,12 +951,6 @@ async function runFlag() {
   const argv = process.argv.slice(2);
   if (!argv.includes("--models") && !argv.includes("--print-config")) return;
   process.env.QUIET = "1";
-  if (argv.includes("--models-raw")) {
-    await realModels();
-    const raw = [...modelMeta.entries()].map(([id, m]) => ({ id, app_fields: m }));
-    console.log(JSON.stringify(raw, null, 2));
-    process.exit(0);
-  }
   if (argv.includes("--models")) {
     const list = await realModels();
     console.log(list.length ? list.join("\n") : "(aucun modèle reçu — le pont est-il en ligne ?)");
