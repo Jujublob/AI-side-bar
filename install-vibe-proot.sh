@@ -34,6 +34,20 @@ else
   echo "* déjà installé"
 fi
 
+echo "== 1bis/5 — correctif proot pour le build Play Store (targetSdk >= 29)"
+if [ -e "$PROOT_APK_LOADER" ] && [ -d "$PREFIX/libexec/proot" ]; then
+  if [ -L "$PREFIX/libexec/proot/loader" ] && \
+     [ "$(readlink "$PREFIX/libexec/proot/loader")" = "$PROOT_APK_LOADER" ]; then
+    echo "* loader proot déjà pointé vers la copie APK : OK"
+  else
+    proot_fix_playstore_loader
+    echo "* loader proot -> copie APK (l'app data est interdite d'execve sur ce build ;"
+    echo "  « pkg upgrade proot » annule ce fix, mais proot_login le réapplique tout seul)"
+  fi
+else
+  echo "* non applicable (build F-Droid/GitHub ou proot absent) — ignoré"
+fi
+
 echo "== 2/5 — Debian dans proot"
 out="$(proot-distro install debian 2>&1)" && echo "$out" || {
   case "$out" in

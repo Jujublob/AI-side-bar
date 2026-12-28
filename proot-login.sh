@@ -7,6 +7,30 @@
 # Sourcing :  . "$(dirname "$0")/proot-login.sh"   →  proot_login <cmd...>
 
 PROOT_LOGIN_KERNEL="6.2.1-PRoot-Distro"
+PROOT_APK_LOADER="${PROOT_APK_LOADER:-/data/data/com.termux/files/applib/libproot-loader.so}"
+
+proot_fix_playstore_loader() {
+  # Build Play Store (targetSdk >= 29) : Android 10+ interdit l'execve des
+  # fichiers étiquetés app_data_file ; or proot remplace l'exécutable invité
+  # par son loader $PREFIX/libexec/proot/loader, qui vit dans l'app data →
+  # « execve: Permission denied » sur TOUT lancement (alors que proot
+  # --version marche, lui). L'APK Play embarque une copie exécutable du
+  # loader (apk_data_file) : on symlink vers elle (idempotent, revert via
+  # loader.orig-appdata). Ne fait rien sur les builds F-Droid/GitHub.
+  local pfx="${PREFIX:-/data/data/com.termux/files/usr}"
+  local dir="$pfx/libexec/proot"
+  local loader="$dir/loader"
+  local backup="$dir/loader.orig-appdata"
+  [ -e "$PROOT_APK_LOADER" ] || return 0
+  [ -d "$dir" ] || return 0
+  if [ -L "$loader" ] && [ "$(readlink "$loader")" = "$PROOT_APK_LOADER" ]; then
+    return 0
+  fi
+  if [ -f "$loader" ] && [ ! -e "$backup" ]; then
+    mv "$loader" "$backup" 2>/dev/null || return 0
+  fi
+  ln -sfn "$PROOT_APK_LOADER" "$loader" 2>/dev/null || return 0
+}
 
 proot_discover_rootfs() {
   # Retrouve le rootfs installé par proot-distro (v4 : installed-rootfs/<nom>,
@@ -28,6 +52,7 @@ proot_login() {
   # (bind $HOME:/root) : la config ~/.vibe de Termux est partagée, et le
   # réseau étant celui du téléphone, le pont 127.0.0.1:8789 est joignable.
   local guest=("$@") f
+  proot_fix_playstore_loader
   local opts=()
   opts+=(--link2symlink --kill-on-exit --kernel-release="$PROOT_LOGIN_KERNEL")
   opts+=(--rootfs="$ROOTFS" --root-id --cwd=/root)
