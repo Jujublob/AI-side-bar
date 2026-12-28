@@ -206,7 +206,40 @@ let billingTimer = null;
 let billingFailures = 0;
 let billingModels = [];
 const modelEfforts = new Map();
+const modelMeta = new Map();
 let modelsWaiters = [];
+
+// Fenêtre de contexte par modèle. L'app AISidebar ne transmet pas la taille
+// du contexte (et ne la met pas toujours dans son payload) ; or Vibe CLI lit
+// `max_context_length` dans /v1/models — sans elle, la jauge de contexte est
+// inconnue et la compaction part sur un défaut. Ordre : champ numérique de
+// l'app, table par famille de modèles, défaut prudent.
+const CONTEXT_WINDOWS = [
+  [/gemini/i, 1048576],
+  [/gpt-4\.1/i, 1000000],
+  [/gpt-5/i, 272000],
+  [/gpt-4o/i, 128000],
+  [/\bo[1345]\b|o[1345]-/i, 200000],
+  [/grok-4/i, 256000],
+  [/grok/i, 131072],
+  [/claude/i, 200000],
+  [/kimi/i, 262144],
+  [/glm/i, 200000],
+  [/deepseek/i, 131072],
+  [/qwen/i, 131072],
+  [/mistral|magistral|ministral|devstral|codestral|pixtral/i, 131072],
+  [/llama/i, 131072],
+];
+const DEFAULT_CONTEXT_WINDOW = 128000;
+
+function contextWindowFor(id, raw = {}) {
+  for (const key of ["max_context_length", "context_window", "context_length"]) {
+    const v = raw[key];
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) return Math.floor(v);
+  }
+  for (const [re, n] of CONTEXT_WINDOWS) if (re.test(id)) return n;
+  return DEFAULT_CONTEXT_WINDOW;
+}
 
 function maskFrame(opcode, payload = Buffer.alloc(0)) {
   const len = payload.length;
@@ -388,6 +421,7 @@ function handleModelsUpdate(data) {
   const providers = data.llm_models_external?.providers ?? [];
   for (const p of providers) {
     for (const m of p.models ?? []) {
+      modelMeta.set(m.id, m);
       modelEfforts.set(m.id, {
         free: m.reasoning_policy?.free_efforts ?? null,
         supported: m.reasoning?.supported_efforts ?? null,
@@ -937,7 +971,14 @@ async function runFlag() {
       "",
     ];
     for (const id of models)
-      lines.push("[[models]]", `name = "${id}"`, 'provider = "aisidebar"', `alias = "${id}"`, "");
+      lines.push(
+        "[[models]]",
+        `name = "${id}"`,
+        'provider = "aisidebar"',
+        `alias = "${id}"`,
+        `max_context_length = ${contextWindowFor(id, modelMeta.get(id) ?? {})}`,
+        ""
+      );
     console.log(lines.join("\n"));
     process.exit(0);
   }
@@ -986,7 +1027,13 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/v1/models") {
       const data = (billingModels.length ? billingModels : [pickModel(null)]).map(
-        (mid) => ({ id: mid, object: "model", owned_by: "aisidebar" })
+        (mid) => ({
+          id: mid,
+          object: "model",
+          owned_by: "aisidebar",
+          max_context_length: contextWindowFor(mid, modelMeta.get(mid) ?? {}),
+          capabilities: { completion_chat: true, function_calling: true, vision: false },
+        })
       );
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ object: "list", data }));
