@@ -19,7 +19,6 @@ Les copies des extensions ont été retirées du dépôt. La branche `archives` 
 ## Branches
 
 - `main` — code actif.
-- `claude-ai-sidebar` — extension « Claude » fusionnée (Claude + AI Sidebar).
 - `claude-code-discord-bridge` — pont WebSocket et secours Discord.
 - `vibe/*` — travaux en cours.
 - `archives` — liens vers les extensions d'origine.
